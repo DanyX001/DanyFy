@@ -1,9 +1,9 @@
 {
-  "version": "1.0.238",
-  "versionCode": 238,
+  "version": "1.0.239",
+  "versionCode": 239,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.238-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.238-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.238-Universal.apk",
-  "notes": "- Date Added in Landscape Mode Only: Shows when songs were added (dd.MM.yyyy) only in landscape mode and only on your own playlists, collaborative playlists you can edit, and Liked Songs\n- No Placeholder 01.01.1970 Dates: Filters out Spotify Unix epoch placeholder dates (e.g. on Daily Mixes) and hides Date Added on algorithmic/external playlists\n- Active account display and seamless track-end ad recovery (from 1.0.236)"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.239-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.239-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.239-Universal.apk",
+  "notes": "- Fixed Shuffle Repeats & Order Stability: Bodies.playFields and NativeAudio now always force shuffling_context=false when playing a shuffled/custom order (stopping Spotify from re-shuffling or restarting your playlist), and direct skips/queue jumps preserve Spotify's server shuffle seed when using Spotify shuffle\n- True Upcoming Queue Without Mid-Skip Scrambles: Toggling Shuffle ON deals and displays the exact shuffled upcoming queue right away, stops splicing stale web queue tracks or unrelated songs during rapid skips, and shows true unshuffled list order when Shuffle is OFF\n- Direct Shuffle Commands on Native Engine: NativeEngine now sends set_shuffling_context directly when toggling shuffle"
 }

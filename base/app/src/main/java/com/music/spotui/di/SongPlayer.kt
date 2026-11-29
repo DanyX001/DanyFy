@@ -864,12 +864,18 @@ object SongPlayer {
             null
         }
 
+        val cleanOrder = order?.takeIf { it.isNotEmpty() }
+        val effectiveIdx = if (cleanOrder != null && candidateTrack != null) {
+            cleanOrder.indexOf(candidateTrack).takeIf { it >= 0 }
+        } else {
+            resolvedIdx
+        }
         return AdRecoveryTarget(
             contextUri = resolvedCtx,
             trackUri = candidateTrack,
-            index = resolvedIdx,
-            order = order,
-            shuffle = isShuffleOn(),
+            index = effectiveIdx,
+            order = cleanOrder,
+            shuffle = if (cleanOrder != null) false else isShuffleOn(),
             playlistTracks = playlistUris,
         )
     }
@@ -1396,6 +1402,51 @@ object SongPlayer {
         }
     }
 
+    internal fun knownContextSongs(ctx: String): List<SongsModel>? = contextSongs[ctx]
+
+    internal fun nextUnshuffledAfter(ctx: String, curUri: String, plain: List<String>?): String? {
+        if (ctx.isBlank() || curUri.isBlank()) return null
+        val uris = (
+            plain?.takeIf { it.isNotEmpty() }
+                ?: contextSongs[ctx]?.mapNotNull(::songUri)
+                ?: if (ctx == LIKED_CONTEXT) com.music.spotui.data.api.Api.LikedCache.tracks?.mapNotNull(::songUri) else null
+            ) ?: return null
+        val idx = uris.indexOfFirst { it == curUri }
+        if (idx < 0) return null
+        return uris.getOrNull(idx + 1) ?: if (_repeatMode.value == 1) uris.firstOrNull() else null
+    }
+
+    internal fun applyDeterministicOrder(
+        ctx: String,
+        curUri: String,
+        order: List<String>?,
+        songs: Map<String, SongsModel>,
+        shuffleOn: Boolean,
+    ) {
+        val cleanOrder = order?.takeIf { it.isNotEmpty() }
+        playedOrder = ctx to cleanOrder
+        if (songs.isNotEmpty() && contextSongs[ctx].isNullOrEmpty()) {
+            contextSongs[ctx] = songs.values.toList()
+        }
+        MyspotiRuntime.spotify.player.setOrderContext(ctx, cleanOrder)
+        if (shuffleOn) {
+            setPageShuffle(false)
+        }
+        boundState?.shuffle?.value = shuffleOn
+        main.post {
+            if (LocalPlayer.active.value) return@post
+            val upcoming = alignedBurstUpcoming().take(100)
+            fun toQueueItem(n: app.myspoti.api.NowPlaying) = QueueItem(songOf(n), n.uri, n.uid.orEmpty(), n.provider.orEmpty())
+            val curSong = _queue.value.current
+                ?: AppShuffle.songFor(curUri)
+                ?: songs[curUri]
+                ?: boundState?.queue?.value?.firstOrNull { songUri(it) == curUri }
+            val qItems = upcoming.filter { it.provider == "queue" }.map(::toQueueItem).ifEmpty { _queue.value.queued }
+            val nItems = upcoming.filter { it.provider != "queue" }.map(::toQueueItem)
+            _queue.value = EngineQueue(current = curSong, queued = qItems, nextUp = nItems)
+        }
+    }
+
     private fun applyQueue(q: app.myspoti.api.Queue?) {
         apiQueue = q
         if (restoredQueuePending && q != null && q.current == null && q.queued.isEmpty() && q.nextUp.isEmpty()) return
@@ -1410,11 +1461,19 @@ object SongPlayer {
         val curUri = _nowPlaying.value.uri.ifBlank { lastConfirmedTrackUri }
         val ctx = _nowPlaying.value.contextUri.ifBlank { lastConfirmedContextUri }
         val standaloneNative = nativeControlsAccount() && (ctx.isBlank() || ctx.startsWith(SPOTIFY_TRACK_PREFIX))
+        val isListContext = ctx.isNotBlank() && !ctx.startsWith(SPOTIFY_TRACK_PREFIX) && !ctx.startsWith("spotify:ad:")
+        val orderUris = if (isListContext) playedOrder?.takeIf { it.first == ctx }?.second?.takeIf { it.isNotEmpty() } else null
+        val knownListSongs = if (isListContext) {
+            contextSongs[ctx]
+                ?: if (ctx == LIKED_CONTEXT) com.music.spotui.data.api.Api.LikedCache.tracks else null
+        } else null
+        val knownSongMap = knownListSongs?.mapNotNull { s -> songUri(s)?.let { u -> u to s } }?.toMap().orEmpty()
         val effectiveNextUp = if (nativeControlsAccount()) {
             val skippedFrom = recentSkippedFromUri()
             val seen = HashSet<String>()
             if (curUri.isNotBlank()) seen += curUri
             if (skippedFrom != null && skippedFrom != curUri) seen += skippedFrom
+            q.queued.forEach { if (it.uri.isNotBlank()) seen += it.uri }
             val merged = ArrayList<QueueItem>()
             fun addUnique(list: Iterable<QueueItem>) {
                 for (it in list) {
@@ -1429,24 +1488,70 @@ object SongPlayer {
                     val np = nowPlayingOf(summary)
                     QueueItem(songOf(np), np.uri, np.uid.orEmpty(), np.provider.orEmpty())
                 }
-            addUnique(engineItems)
+            val queueAligned = curUri.isBlank() || q.current?.uri == curUri || q.nextUp.any { it.uri == curUri }
             val rawPageNext = when {
+                !queueAligned -> emptyList()
                 curUri.isBlank() || q.current?.uri == curUri -> q.nextUp
                 else -> {
                     val idx = q.nextUp.indexOfFirst { it.uri == curUri }
-                    if (idx >= 0) q.nextUp.drop(idx + 1) else q.nextUp
+                    if (idx >= 0) q.nextUp.drop(idx + 1) else emptyList()
                 }
             }
-            addUnique(items(rawPageNext))
-            if (standaloneNative) {
-                val recSongs = boundState?.queue?.value?.takeIf { list ->
-                    list.size > 1 && (curUri.isBlank() || list.firstOrNull()?.let(::songUri) == curUri || list.any { s -> songUri(s) == curUri })
-                }.orEmpty()
-                val recItems = recSongs.mapNotNull { s ->
-                    val u = songUri(s) ?: return@mapNotNull null
-                    QueueItem(s, u, "", "autoplay")
+            if (orderUris != null) {
+                val pageMap = (q.nextUp + q.queued).associateBy { it.uri }
+                val engineMap = engineItems.associateBy { it.uri }
+                val curIdx = if (curUri.isNotBlank()) orderUris.indexOfFirst { it == curUri } else -1
+                val tailUris = if (curIdx >= 0) {
+                    orderUris.drop(curIdx + 1) + if (_repeatMode.value == 1) orderUris.take(curIdx) else emptyList()
+                } else {
+                    orderUris.filter { it != curUri }
                 }
-                addUnique(recItems)
+                val orderedItems = tailUris.asSequence()
+                    .filter { it.isNotBlank() && !it.startsWith("spotify:ad:") }
+                    .take(100)
+                    .mapNotNull { u ->
+                        val cached = AppShuffle.songFor(u) ?: knownSongMap[u]
+                        when {
+                            cached != null -> QueueItem(cached, u, "", "context")
+                            engineMap[u] != null -> engineMap.getValue(u)
+                            pageMap[u] != null -> QueueItem(songOf(pageMap.getValue(u)), u, "", "context")
+                            else -> null
+                        }
+                    }
+                    .toList()
+                addUnique(orderedItems)
+                if (merged.isEmpty()) addUnique(engineItems)
+            } else if (!isShuffleOn() && isListContext && !knownListSongs.isNullOrEmpty()) {
+                addUnique(engineItems)
+                val listUris = knownListSongs.mapNotNull { s -> songUri(s)?.let { it to s } }
+                val curIdx = if (curUri.isNotBlank()) listUris.indexOfFirst { it.first == curUri } else -1
+                if (curIdx >= 0) {
+                    val tail = listUris.drop(curIdx + 1) + if (_repeatMode.value == 1) listUris.take(curIdx) else emptyList()
+                    addUnique(tail.take(100).map { (u, s) -> QueueItem(s, u, "", "context") })
+                } else {
+                    val filteredPage = if (knownSongMap.isNotEmpty()) {
+                        rawPageNext.filter { it.provider == "queue" || it.provider == "autoplay" || it.uri in knownSongMap }
+                    } else rawPageNext
+                    addUnique(items(filteredPage))
+                }
+            } else {
+                addUnique(engineItems)
+                val filteredPage = if (isListContext && knownSongMap.isNotEmpty()) {
+                    rawPageNext.filter { it.provider == "queue" || it.provider == "autoplay" || it.uri in knownSongMap }
+                } else {
+                    rawPageNext
+                }
+                addUnique(items(filteredPage))
+                if (standaloneNative) {
+                    val recSongs = boundState?.queue?.value?.takeIf { list ->
+                        list.size > 1 && (curUri.isBlank() || list.firstOrNull()?.let(::songUri) == curUri || list.any { s -> songUri(s) == curUri })
+                    }.orEmpty()
+                    val recItems = recSongs.mapNotNull { s ->
+                        val u = songUri(s) ?: return@mapNotNull null
+                        QueueItem(s, u, "", "autoplay")
+                    }
+                    addUnique(recItems)
+                }
             }
             merged
         } else {
@@ -1454,6 +1559,8 @@ object SongPlayer {
         }
         val currentSong = if (nativeControlsAccount() && curUri.isNotBlank() && q.current?.uri != curUri) {
             _queue.value.current?.takeIf { it.spotifyTrackId == trackIdOf(curUri) }
+                ?: AppShuffle.songFor(curUri)
+                ?: knownSongMap[curUri]
                 ?: boundState?.queue?.value?.firstOrNull { songUri(it) == curUri }
                 ?: q.current?.let(::songOf)
         } else {
@@ -1819,16 +1926,16 @@ object SongPlayer {
 
         val skippedFrom = recentSkippedFromUri()
         val alignedQueue: List<app.myspoti.api.NowPlaying> = apiQueue?.let { q ->
-            val all = q.queued + q.nextUp
             val raw = when {
-                curUri.isBlank() -> all
-                q.current?.uri == curUri -> all
+                curUri.isBlank() -> q.queued + q.nextUp
+                q.current?.uri == curUri -> q.queued + q.nextUp
                 else -> {
-                    val idx = all.indexOfFirst { it.uri == curUri }
-                    if (idx >= 0) all.drop(idx + 1) else all
+                    val idx = q.nextUp.indexOfFirst { it.uri == curUri }
+                    if (idx >= 0) q.queued + q.nextUp.drop(idx + 1) else q.queued
                 }
             }
             raw.filter { it.uri != curUri && (skippedFrom == null || it.uri != skippedFrom) }
+                .filter { !isListContext || songsByUri.isEmpty() || it.provider == "queue" || it.provider == "autoplay" || it.uri in songsByUri }
         } ?: _queue.value.let { eq ->
             val all = (eq.queued + eq.nextUp).map { nowPlayingOf(it.song, it.provider.ifBlank { "context" }) }
             val curId = trackIdOf(curUri)
@@ -1837,7 +1944,7 @@ object SongPlayer {
                 eq.current?.spotifyTrackId == curId && curId.isNotBlank() -> all
                 else -> {
                     val idx = all.indexOfFirst { it.uri == curUri }
-                    if (idx >= 0) all.drop(idx + 1) else all
+                    if (idx >= 0) all.drop(idx + 1) else emptyList()
                 }
             }
             raw.filter { it.uri != curUri && (skippedFrom == null || it.uri != skippedFrom) }
@@ -1846,7 +1953,7 @@ object SongPlayer {
         val orderUris = if (isListContext) playedOrder?.takeIf { it.first == ctx }?.second else null
         val contextItems: List<app.myspoti.api.NowPlaying> = when {
             !orderUris.isNullOrEmpty() -> orderUris.mapNotNull { u ->
-                songsByUri[u]?.let { nowPlayingOf(it) }
+                (songsByUri[u] ?: AppShuffle.songFor(u))?.let { nowPlayingOf(it) }
                     ?: u.takeIf { it.startsWith(SPOTIFY_TRACK_PREFIX) }?.let {
                         app.myspoti.api.NowPlaying(
                             kind = ItemKind.TRACK, uri = it, uid = null, name = "",
@@ -1871,7 +1978,7 @@ object SongPlayer {
 
         val curIdx = if (curUri.isNotBlank()) contextItems.indexOfFirst { it.uri == curUri } else -1
         val rotatedContext = if (curIdx >= 0) {
-            contextItems.drop(curIdx + 1) + contextItems.take(curIdx)
+            contextItems.drop(curIdx + 1) + if (_repeatMode.value == 1) contextItems.take(curIdx) else emptyList()
         } else {
             contextItems.filter { it.uri != curUri }
         }
@@ -1900,24 +2007,25 @@ object SongPlayer {
         // Explicit user-queued items always play first.
         appendAll(alignedQueue.filter { it.provider == "queue" })
 
-        if (!isShuffleOn() && curIdx >= 0) {
-            // Unshuffled list context: follow the exact list order from curIdx + 1 onward.
+        val hasDeterministicOrder = !orderUris.isNullOrEmpty() || (!isShuffleOn() && isListContext)
+        if (hasDeterministicOrder && curIdx >= 0) {
+            // Deterministic list or AppShuffle order: follow the exact remaining order after curIdx.
             appendAll(rotatedContext)
-            appendAll(engineUpcoming)
-            appendAll(alignedQueue)
         } else {
-            // Shuffled or standalone context: start with the live state machine's lookahead, then remaining context tracks.
+            // Server-shuffled or standalone context: start with the live state machine's lookahead, then aligned queue.
             appendAll(engineUpcoming)
             if (curUri == _nowPlaying.value.uri) {
                 _nowPlaying.value.next?.let { appendAll(listOf(nowPlayingOf(it))) }
             }
             appendAll(alignedQueue)
-            val lastEngineUri = engineUpcoming.lastOrNull()?.uri
-            val tailIdx = if (lastEngineUri != null) contextItems.indexOfFirst { it.uri == lastEngineUri } else -1
-            if (tailIdx >= 0) {
-                appendAll(contextItems.drop(tailIdx + 1) + contextItems.take(tailIdx))
-            } else {
-                appendAll(rotatedContext)
+            if (orderUris.isNullOrEmpty() && !isShuffleOn()) {
+                val lastEngineUri = engineUpcoming.lastOrNull()?.uri
+                val tailIdx = if (lastEngineUri != null) contextItems.indexOfFirst { it.uri == lastEngineUri } else -1
+                if (tailIdx >= 0) {
+                    appendAll(contextItems.drop(tailIdx + 1))
+                } else {
+                    appendAll(rotatedContext)
+                }
             }
         }
         return out
@@ -2047,7 +2155,8 @@ object SongPlayer {
             Log.d(TAG, "playing $itemUri in ${ctx ?: "no context"}${if (keepRemote) " on remote" else ""}: ${queueTag()}")
             if (ctx != null) {
                 val sent = order?.takeIf { ctx == contextUri }
-                api.player.play(ctx, trackUri = itemUri, index = rowIndex(song, ctx, sent), positionMs = positionMs, order = sent)
+                val idx = sent?.indexOf(itemUri)?.takeIf { it >= 0 } ?: rowIndex(song, ctx, sent)
+                api.player.play(ctx, trackUri = itemUri, index = idx, positionMs = positionMs, order = sent)
             }
             else api.player.play(itemUri)
         }
@@ -2718,6 +2827,9 @@ object SongPlayer {
             // own, and the skip then left the next song too. The skip is for the song it was
             // tapped on: gone already, it is not sent.
             val tappedOn = api.player.state.value?.item?.uri
+            val ctxNow = _nowPlaying.value.contextUri.ifBlank { lastConfirmedContextUri }
+            val pendingShuffleOrder = AppShuffle.consumePendingOrderPlay(ctxNow)
+            val (pendingUnshuffle, unshuffleOrder) = AppShuffle.consumePendingRestore(ctxNow)
             if (hasConnectedRemotePlayer()) rememberActiveRemoteForControl()
             // The device check after the skip, as for a resume: before it, a slow network held
             // every skip for the device list's round trip (up to DEVICES_WAIT_MS).
@@ -2727,8 +2839,18 @@ object SongPlayer {
                     app.myspoti.host.android.Logbook.log("next not sent: the song it was tapped on had already ended")
                     return@transport
                 }
-                if (hadPendingBeforeTap && firstTarget != null) api.player.skipTo(firstTarget)
-                else api.player.next()
+                when {
+                    pendingShuffleOrder != null && firstTarget != null && firstTarget.provider != "queue" -> {
+                        val idx = pendingShuffleOrder.indexOf(firstTarget.uri).takeIf { it >= 0 }
+                        api.player.play(ctxNow, trackUri = firstTarget.uri, index = idx, order = pendingShuffleOrder)
+                    }
+                    pendingUnshuffle && firstTarget != null && firstTarget.provider != "queue" -> {
+                        val idx = contextTrackIndex(ctxNow, firstTarget.uri, unshuffleOrder)
+                        api.player.play(ctxNow, trackUri = firstTarget.uri, index = idx, order = unshuffleOrder)
+                    }
+                    hadPendingBeforeTap && firstTarget != null -> api.player.skipTo(firstTarget)
+                    else -> api.player.next()
+                }
             }
             return
         }
@@ -2817,6 +2939,8 @@ object SongPlayer {
         skipSentAt = SystemClock.elapsedRealtime()
         // The song [burstTaps] after the one playing at the first tap.
         val target = burstUpcoming.getOrNull(burstTaps - 1)
+        val ctxNow = _nowPlaying.value.contextUri.ifBlank { lastConfirmedContextUri }
+        if (target != null) AppShuffle.markSynced(ctxNow, target.uri)
         app.myspoti.host.android.Logbook.log("next taps merged: $burstTaps skips${if (target != null) " in one jump to ${target.name}" else ", sent as a plain next"}")
         val shown = pendingSkip
         transport(waitReady = !stateSeen, checkAfter = true, pullBack = false, done = { ok -> skipDone(shown, ok) }) {
@@ -4244,6 +4368,8 @@ object SongPlayer {
         // Its index found now: a row shown in a just-dragged order carries the index it had before (see localIndex).
         if (item.provider == LOCAL) { localIndex(item)?.let(LocalPlayer::skipTo); return }
         cancelBurst()
+        val ctxNow = _nowPlaying.value.contextUri.ifBlank { lastConfirmedContextUri }
+        AppShuffle.markSynced(ctxNow, item.uri)
         playedByHand = item.uri
         val id = trackIdOf(item.uri)
         if (id.isNotBlank()) markPending(id)

@@ -204,6 +204,11 @@ internal object AdRecoveryPolicy {
         val resolvedCtx = ctx ?: track ?: return null
         val resolvedTrack = track?.takeIf { it != resolvedCtx }
         val checkedOrder = resolvedOrder?.takeIf { resolvedCtx == appTarget?.contextUri && it.isNotEmpty() }
+        val orderIndex = if (checkedOrder != null && resolvedTrack != null) {
+            checkedOrder.indexOf(resolvedTrack).takeIf { it >= 0 }
+        } else {
+            null
+        }
 
         if (computedIndex == null && resolvedTrack != null && playlistForCtx != null && checkedOrder == null) {
             val curIdx = curTrack?.let { c ->
@@ -221,7 +226,7 @@ internal object AdRecoveryPolicy {
         }
 
         val resolvedIndex = when {
-            checkedOrder != null -> null
+            checkedOrder != null -> orderIndex
             appTarget?.index != null && resolvedTrack == appTarget.trackUri -> appTarget.index
             computedIndex != null && computedIndex >= INDEXED_ROW_FROM -> computedIndex
             else -> null
@@ -232,7 +237,7 @@ internal object AdRecoveryPolicy {
             trackUri = resolvedTrack,
             index = resolvedIndex,
             order = checkedOrder,
-            shuffle = effectiveShuffle,
+            shuffle = if (checkedOrder != null) false else effectiveShuffle,
         )
     }
 }
@@ -391,23 +396,42 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
     override suspend fun play(contextUri: String, trackUri: String?, index: Int?, positionMs: Long?, order: List<String>?, shuffle: Boolean?) {
         val e = readyForCommand()
         foreground()
+        val cleanOrder = order?.takeIf { it.isNotEmpty() }
+        val effectiveShuffle = if (cleanOrder != null) false else shuffle
+        val resolvedIndex = if (cleanOrder != null && trackUri != null) {
+            cleanOrder.indexOf(trackUri).takeIf { it >= 0 }
+        } else {
+            index
+        }
         val prev = lastLocalPlay
         lastLocalPlay = AdRecoveryTarget(
             contextUri = contextUri,
             trackUri = trackUri,
-            index = index,
-            order = order,
-            shuffle = shuffle,
+            index = resolvedIndex,
+            order = cleanOrder,
+            shuffle = effectiveShuffle,
             playlistTracks = prev?.playlistTracks?.takeIf { contextUri == prev.contextUri },
         )
         commandAtMs = System.currentTimeMillis()
         val since = e.clockMs()
         try {
             // A song played alone is its own context.
-            if (trackUri != null && trackUri != contextUri) e.play(contextUri, trackUri, index, order = order?.takeIf { it.isNotEmpty() }, shuffle = shuffle)
-            else e.play(contextUri, shuffle = shuffle)
+            if (trackUri != null && trackUri != contextUri) e.play(contextUri, trackUri, resolvedIndex, order = cleanOrder, shuffle = effectiveShuffle)
+            else e.play(contextUri, order = cleanOrder, shuffle = effectiveShuffle)
             // The seek once the song is loaded and reported here: sent before, it put the song played before back.
             if (positionMs != null && positionMs > 0 && e.awaitLoaded(trackUri ?: contextUri.takeIf { it.startsWith("spotify:track:") }, since, LOAD_WAIT_MS)) e.seekTo(positionMs)
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            noteCommandFailure(t)
+            throw t
+        }
+    }
+    override suspend fun setShuffle(on: Boolean) {
+        val e = engine?.takeIf { it.now.value != null } ?: error("no active track on native engine")
+        try {
+            e.setShuffle(on)
+            lastLocalPlay = lastLocalPlay?.let { cur -> if (cur.order.isNullOrEmpty()) cur.copy(shuffle = on) else cur }
         } catch (c: kotlinx.coroutines.CancellationException) {
             throw c
         } catch (t: Throwable) {
@@ -573,10 +597,16 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
         } else {
             rawCtx
         }
-        val idx = if (resolvedCtx != null && !resolvedCtx.startsWith("spotify:track:") && order.isNullOrEmpty()) {
-            SongPlayer.contextTrackIndex(resolvedCtx, trackUri, order)
-        } else {
-            null
+        val rawOrder = order?.takeIf { it.isNotEmpty() }
+        val orderIdx = rawOrder?.indexOf(trackUri)?.takeIf { it >= 0 }
+        val cleanOrder = rawOrder?.takeIf { orderIdx != null }
+        val effectiveShuffle = if (cleanOrder != null) false else shuffle
+        val preserveServerShuffle = cleanOrder == null && effectiveShuffle == true && steps != null && steps in 1..6
+        val idx = when {
+            orderIdx != null -> orderIdx
+            preserveServerShuffle -> null
+            resolvedCtx != null && !resolvedCtx.startsWith("spotify:track:") -> SongPlayer.contextTrackIndex(resolvedCtx, trackUri, null)
+            else -> null
         }
         val prev = lastLocalPlay
         if (resolvedCtx != null) {
@@ -584,14 +614,18 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
                 contextUri = resolvedCtx,
                 trackUri = trackUri,
                 index = idx,
-                order = order,
-                shuffle = shuffle,
+                order = cleanOrder,
+                shuffle = effectiveShuffle,
                 playlistTracks = prev?.playlistTracks?.takeIf { resolvedCtx == prev.contextUri },
             )
         }
-        val effectiveSteps = if (resolvedCtx != null && provider != "queue" && provider != "autoplay") null else steps
+        val effectiveSteps = when {
+            preserveServerShuffle -> steps
+            resolvedCtx != null && provider != "queue" && provider != "autoplay" -> null
+            else -> steps
+        }
         try {
-            e.skipTo(resolvedCtx, trackUri, trackUid, provider, order, shuffle, effectiveSteps, trackIndex = idx)
+            e.skipTo(resolvedCtx, trackUri, trackUid, provider, cleanOrder, effectiveShuffle, effectiveSteps, trackIndex = idx)
         } catch (c: kotlinx.coroutines.CancellationException) {
             throw c
         } catch (t: Throwable) {

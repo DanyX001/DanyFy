@@ -181,4 +181,20 @@ class RequestTest {
         val blank = EngineConfig(browserName = "Chrome", customDeviceName = "   ")
         assertEquals("Web Player (Chrome)", blank.deviceName)
     }
+
+    @Test
+    fun play_fields_always_disables_shuffling_context_when_explicit_order_is_given() {
+        val built = Bodies.playFields(
+            firefox,
+            contextUri = "spotify:collection:tracks",
+            skipToUri = "spotify:track:t1",
+            skipToIndex = 0,
+            feature = "harmony",
+            order = listOf("spotify:track:t1", "spotify:track:t2"),
+            orderStamp = 123L,
+            shuffle = true,
+        )
+        val override = built["options"]!!.jsonObject["player_options_override"]!!.jsonObject
+        assertEquals("false", override["shuffling_context"]!!.jsonPrimitive.content)
+    }
 }

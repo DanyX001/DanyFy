@@ -1972,9 +1972,18 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
     private inline fun tryOutside(action: String, block: () -> Unit): Boolean =
         tryBool(action) { block(); true }
 
+    /** Updates the cached play order and shuffle flag synchronously when AppShuffle changes order. */
+    fun setOrderContext(contextUri: Uri, order: List<Uri>?) {
+        val cleanOrder = order?.takeIf { it.isNotEmpty() }
+        lastOrder = cleanOrder?.let { contextUri to it }
+        if (cleanOrder != null) shuffleChosen = false
+    }
+
     override suspend fun play(contextUri: Uri, trackUri: Uri?, index: Int?, positionMs: Long?, order: List<Uri>?) {
         userPlays()
-        lastOrder = order?.let { contextUri to it }
+        val cleanOrder = order?.takeIf { it.isNotEmpty() }
+        lastOrder = cleanOrder?.let { contextUri to it }
+        if (cleanOrder != null) shuffleChosen = false
         pickBeforeAd = null
         pickAfterReload = null
         outside()?.let { a ->
@@ -1982,17 +1991,17 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
             userMoveAt = clock()
             // It could not play (it did not start, the licence was refused): the page plays, as before it existed.
             // The shuffle goes with the play: a set_shuffling sent just before was undone by it.
-            val shuffle = shuffleChosen ?: _state.value?.shuffle
+            val shuffle = if (cleanOrder != null) false else (shuffleChosen ?: _state.value?.shuffle)
             if (remoteControlled(a)) {
                 val target = activeRemoteTarget(a)
                 if ((a.hasRemoteActive || target != null) &&
-                    tryBool("remote-play") { a.remotePlay(contextUri, trackUri, index, positionMs, order, shuffle, target) }
+                    tryBool("remote-play") { a.remotePlay(contextUri, trackUri, index, positionMs, cleanOrder, shuffle, target) }
                 ) return
                 bridge.logger?.invoke("remote play unavailable ($target): leaving this phone idle instead of transferring here")
                 return
             }
             val played = try {
-                a.play(contextUri, trackUri, index, positionMs, order, shuffle)
+                a.play(contextUri, trackUri, index, positionMs, cleanOrder, shuffle)
                 true
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -2002,7 +2011,7 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
             }
             if (played) return
         }
-        playAsked(contextUri, trackUri, index, positionMs, order, origin = if (mirroring) "mirror" else "user")
+        playAsked(contextUri, trackUri, index, positionMs, cleanOrder, origin = if (mirroring) "mirror" else "user")
     }
 
     /** [play], from the user or from a pick of theirs played again here; [origin] for the log. */
@@ -2398,6 +2407,8 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
     override suspend fun setShuffle(on: Boolean) {
         shuffleChosen = on
         shufflePending = null
+        val a = outside()
+        if (a != null && a.holdsPlayback && !a.mirrors && tryOutside("setShuffle") { a.setShuffle(on) }) return
         try {
             command("player.setShuffle", buildJsonObject { put("on", on) })
         } catch (e: app.myspoti.spotify.bridge.BridgeException) {
@@ -2531,7 +2542,7 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
         if (a != null && !elsewhere) {
             val ctx = base?.contextUri
             val order = if (ctx != null) lastOrder?.takeIf { it.first == ctx }?.second else null
-            val shuffle = shuffleChosen ?: _state.value?.shuffle
+            val shuffle = if (!order.isNullOrEmpty()) false else (shuffleChosen ?: _state.value?.shuffle)
             val steps = upcoming().indexOfFirst { (item.uid != null && it.uid == item.uid) || it.uri == item.uri }
                 .takeIf { it >= 0 }?.plus(1)
             if (tryOutside("skipTo") { a.skipTo(ctx, item.uri, item.uid, item.provider, order, shuffle, steps) }) return

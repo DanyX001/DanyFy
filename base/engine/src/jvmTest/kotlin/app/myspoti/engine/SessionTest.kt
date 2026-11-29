@@ -1061,6 +1061,27 @@ class SessionTest {
         assertTrue(snap.nextTrackUri != snap.trackUri)
     }
 
+    @Test
+    fun skip_to_preserves_server_shuffle_via_skip_next_when_order_and_index_absent() = runTest {
+        val rig = playing(this)
+        val beforeCmds = rig.http.count("/connect-state/v1/player/command/")
+
+        rig.engine.setShuffle(true)
+        rig.engine.skipTo(
+            contextUri = "spotify:playlist:C",
+            trackUri = "spotify:track:S3",
+            provider = "context",
+            order = null,
+            shuffle = true,
+            steps = 3,
+            trackIndex = null,
+        )
+
+        val cmds = rig.http.requests.filter { "/connect-state/v1/player/command/" in it.url }.drop(beforeCmds)
+            .map { rig.http.json(it)["command"]!!.jsonObject.str("endpoint") }
+        assertEquals(listOf("set_shuffling_context", "skip_next", "skip_next", "skip_next"), cmds)
+    }
+
     /** A rig playing state 2 from 0, 10 s in (started_playing sent, next track preloaded). */
     private suspend fun playing(scope: kotlinx.coroutines.test.TestScope): Rig {
         val rig = Rig(scope.backgroundScope)

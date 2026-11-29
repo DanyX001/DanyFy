@@ -170,4 +170,32 @@ class AdRecoveryPolicyTest {
         assertEquals("spotify:track:radioNext1", target.contextUri)
         assertNull(target.trackUri)
     }
+
+    @Test
+    fun recovery_with_custom_order_forces_shuffle_false_and_preserves_order_index() {
+        val dealt = listOf("spotify:track:t1", "spotify:track:t2", "spotify:track:t3")
+        val target = AdRecoveryPolicy.pickRecoveryTarget(
+            hintCtx = "spotify:collection:tracks",
+            hintTrack = "spotify:track:t2",
+            appTarget = AdRecoveryTarget(
+                contextUri = "spotify:collection:tracks",
+                trackUri = "spotify:track:t2",
+                order = dealt,
+                shuffle = true,
+            ),
+            lastPlayed = AdRecoveryTarget(
+                contextUri = "spotify:collection:tracks",
+                trackUri = "spotify:track:t1",
+                index = 0,
+                order = dealt,
+                shuffle = true,
+            ),
+            hintCurrentTrack = "spotify:track:t1",
+        )!!
+        assertEquals("spotify:collection:tracks", target.contextUri)
+        assertEquals("spotify:track:t2", target.trackUri)
+        assertEquals(1, target.index)
+        assertEquals(dealt, target.order)
+        assertEquals(false, target.shuffle)
+    }
 }

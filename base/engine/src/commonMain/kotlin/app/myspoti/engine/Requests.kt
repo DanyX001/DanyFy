@@ -160,8 +160,8 @@ internal object Bodies {
             }
             putJsonObject("player_options_override") {
                 when {
-                    shuffle != null -> put("shuffling_context", shuffle)
                     !order.isNullOrEmpty() -> put("shuffling_context", false)
+                    shuffle != null -> put("shuffling_context", shuffle)
                 }
             }
         }

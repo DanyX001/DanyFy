@@ -63,6 +63,8 @@ interface AccountAudio {
     suspend fun remotePrevious(positionMs: Long = 0L, targetDeviceId: String? = null): Boolean = false
     /** Crossfade duration between consecutive tracks in seconds (0 = off). */
     fun setCrossfadeSeconds(seconds: Int) {}
+    /** Updates shuffle state on the native engine when active. */
+    suspend fun setShuffle(on: Boolean) {}
 
     suspend fun skipTo(
         contextUri: String?,

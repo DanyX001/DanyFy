@@ -627,6 +627,8 @@ class NativeEngine(
         pendingLoadReport?.let { withTimeoutOrNull(2_000L) { it.await() } }
         command("skip_next")
     }
+    suspend fun setShuffle(on: Boolean) =
+        command("set_shuffling_context", buildJsonObject { put("value", on) })
 
     /**
      * Jumps to [trackUri] in [contextUri]: uses one `play` command when the context is
@@ -643,16 +645,38 @@ class NativeEngine(
         trackIndex: Int? = null,
     ) {
         if (steps == 1) { skipNext(); return }
-        if (contextUri != null && provider != "queue" && provider != "autoplay") {
-            play(contextUri, trackUri, trackIndex = trackIndex, order = order, shuffle = shuffle)
+        val cleanOrder = order?.takeIf { it.isNotEmpty() }
+        val effectiveShuffle = if (cleanOrder != null) false else shuffle
+        val hops = steps?.takeIf { it in 1..MAX_SKIP_HOPS }
+        if (cleanOrder == null && effectiveShuffle == true && trackIndex == null && hops != null) {
+            repeat(hops) { skipNext() }
             return
         }
-        val hops = steps?.takeIf { it in 1..MAX_SKIP_HOPS }
+        if (contextUri != null && provider != "queue" && provider != "autoplay") {
+            val resolvedIdx = if (cleanOrder != null) cleanOrder.indexOf(trackUri).takeIf { it >= 0 } else trackIndex
+            val orderForPlay = cleanOrder?.takeIf { resolvedIdx != null }
+            play(
+                contextUri,
+                trackUri,
+                trackIndex = resolvedIdx,
+                order = orderForPlay,
+                shuffle = if (orderForPlay != null) false else effectiveShuffle,
+            )
+            return
+        }
         if (hops != null) {
             repeat(hops) { skipNext() }
             return
         }
-        play(contextUri ?: trackUri, trackUri.takeIf { contextUri != null && it != contextUri }, trackIndex = trackIndex, order = order, shuffle = shuffle)
+        val resolvedIdx = if (cleanOrder != null) cleanOrder.indexOf(trackUri).takeIf { it >= 0 } else trackIndex
+        val orderForPlay = cleanOrder?.takeIf { resolvedIdx != null }
+        play(
+            contextUri ?: trackUri,
+            trackUri.takeIf { contextUri != null && it != contextUri },
+            trackIndex = resolvedIdx,
+            order = orderForPlay,
+            shuffle = if (orderForPlay != null) false else effectiveShuffle,
+        )
     }
 
     /** Cancels any in-flight dealer track load when a rapid multi-skip burst has already moved past it. */
