@@ -285,6 +285,14 @@ object SongPlayer {
         NativeAudio.adRecoveryTarget = { hint -> nextAdRecoveryTarget(hint) }
         NativeAudio.lastSkippedFromTrack = { recentSkippedFromUri() }
         NativeAudio.onContextEnded = { last -> onNativeContextEnded(last) }
+        NativeAudio.onRepeatOnceConsumed = {
+            main.post {
+                if (_repeatMode.value == LocalRepeat.ONCE) {
+                    app.myspoti.host.android.Logbook.log("repeat once: native replay started, back to off")
+                    setRepeatMode(LocalRepeat.OFF)
+                }
+            }
+        }
         MyspotiRuntime.spotify.player.onLocalAdBreak = { bypassLocalAdBreak() }
         MyspotiRuntime.spotify.player.remoteTargetId = { _activeDevice.value?.id ?: NativeAudio.remoteDeviceId ?: chosenRemote }
         if (NativeAudio.on && !AccountSync.watchActive) {
@@ -726,6 +734,24 @@ object SongPlayer {
             ?: _nowPlaying.value.uri.takeIf { it.startsWith(SPOTIFY_TRACK_PREFIX) }
             ?: lastConfirmedTrackUri.takeIf { it.startsWith(SPOTIFY_TRACK_PREFIX) }
             ?: return
+        val curRepeat = _repeatMode.value
+        if (curRepeat == LocalRepeat.ONE || curRepeat == LocalRepeat.ONCE) {
+            if (curRepeat == LocalRepeat.ONCE) setRepeatMode(LocalRepeat.OFF)
+            app.myspoti.host.android.Logbook.log("native: context ended under repeat $curRepeat, replaying $seedUri")
+            val ctx = last?.contextUri?.takeIf { !it.startsWith(SPOTIFY_TRACK_PREFIX) }
+            val startedAt = userActedAt
+            scope.launch {
+                if (userActedAt > startedAt || LocalPlayer.active.value) return@launch
+                transport(pullBack = false, waitReady = !nativeControlsAccount()) {
+                    if (ctx != null && ctx != seedUri) {
+                        api.player.play(ctx, trackUri = seedUri, index = last.index, order = last.order)
+                    } else {
+                        api.player.play(seedUri)
+                    }
+                }
+            }
+            return
+        }
         val standalone = (last?.contextUri == null || last.contextUri.startsWith(SPOTIFY_TRACK_PREFIX)) &&
             (_nowPlaying.value.contextUri.isBlank() || _nowPlaying.value.contextUri.startsWith(SPOTIFY_TRACK_PREFIX))
         if (!standalone && !com.music.spotui.data.preferences.AutoplayPref.on) return
@@ -3188,6 +3214,7 @@ object SongPlayer {
         repeatWantedUntil = SystemClock.elapsedRealtime() + SHUFFLE_HOLD_MS
         boundState?.repeat?.value = mode != 0
         lastTrackPrefs().edit().putInt("repeat", mode.coerceIn(0, 3)).apply()
+        NativeAudio.syncRepeatMode(mode)
         command { api.player.setRepeat(Repeat.entries[LocalRepeat.pageMode(mode)]) }
     }
 
@@ -3202,6 +3229,7 @@ object SongPlayer {
         val mode = p.getInt("repeat", 0).coerceIn(0, 3)
         _repeatMode.value = mode
         state.repeat.value = mode != 0
+        NativeAudio.syncRepeatMode(mode)
         MyspotiRuntime.spotify.player.restoreRepeat(Repeat.entries[LocalRepeat.pageMode(mode)])
     }
 

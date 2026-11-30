@@ -44,6 +44,12 @@ sealed class EngineEvent {
     data class Preloaded(val uri: String) : EngineEvent()
     /** A server-inserted ad is current. The engine fetches and reports nothing for it (ADS.md). */
     data class AdBreak(val uri: String, val durationMs: Long) : EngineEvent()
+    /** Server dropped track-repeat on natural end; host should replay [trackUri] immediately. */
+    data class RepeatTrackFallback(val trackUri: String, val contextUri: String?, val provider: String?, val once: Boolean = false) : EngineEvent()
+    /** Repeat-once completed its single replay and reset to off. */
+    object RepeatOnceConsumed : EngineEvent() {
+        override fun toString(): String = "RepeatOnceConsumed"
+    }
     object ContextEnded : EngineEvent() {
         override fun toString(): String = "ContextEnded"
     }
@@ -301,6 +307,24 @@ class NativeEngine(
 
     /** Whether recommendation autoplay after a list context is enabled; false skips early crossfade into autoplay tracks. */
     @Volatile var autoplayEnabled: Boolean = true
+
+    enum class RepeatMode { OFF, CONTEXT, TRACK, TRACK_ONCE }
+
+    @Volatile var repeatMode: RepeatMode = RepeatMode.OFF
+        private set
+    @Volatile private var repeatConfigured: Boolean = false
+
+    fun syncRepeatMode(mode: RepeatMode, configured: Boolean = true) {
+        repeatMode = mode
+        repeatConfigured = configured
+    }
+
+    private fun playRepeatOptions(): Pair<Boolean?, Boolean?> {
+        if (!repeatConfigured) return null to null
+        val repCtx = repeatMode != RepeatMode.OFF
+        val repTrack = repeatMode == RepeatMode.TRACK || repeatMode == RepeatMode.TRACK_ONCE
+        return repCtx to repTrack
+    }
 
     /** Pre-fetches the Widevine service certificate and licence endpoint URL off the critical path of the first track load. */
     suspend fun warmLicences() {
@@ -606,7 +630,8 @@ class NativeEngine(
                 lastNonAdTrackUri = trackUri?.takeIf { it.isNotBlank() && !it.startsWith("spotify:ad:") }
             }
         }
-        command("play", Bodies.playFields(config, contextUri, trackUri, trackIndex, feature, order, env.nowMs(), shuffle))
+        val (repCtx, repTrack) = playRepeatOptions()
+        command("play", Bodies.playFields(config, contextUri, trackUri, trackIndex, feature, order, env.nowMs(), shuffle, repCtx, repTrack))
     }
 
     suspend fun pause() = command("pause")
@@ -629,6 +654,26 @@ class NativeEngine(
     }
     suspend fun setShuffle(on: Boolean) =
         command("set_shuffling_context", buildJsonObject { put("value", on) })
+
+    suspend fun setRepeat(mode: RepeatMode) {
+        repeatMode = mode
+        repeatConfigured = true
+        if (deviceId.isBlank() || _now.value == null) return
+        when (mode) {
+            RepeatMode.OFF -> {
+                command("set_repeating_track", buildJsonObject { put("value", false) })
+                command("set_repeating_context", buildJsonObject { put("value", false) })
+            }
+            RepeatMode.CONTEXT -> {
+                command("set_repeating_track", buildJsonObject { put("value", false) })
+                command("set_repeating_context", buildJsonObject { put("value", true) })
+            }
+            RepeatMode.TRACK, RepeatMode.TRACK_ONCE -> {
+                command("set_repeating_context", buildJsonObject { put("value", true) })
+                command("set_repeating_track", buildJsonObject { put("value", true) })
+            }
+        }
+    }
 
     /**
      * Jumps to [trackUri] in [contextUri]: uses one `play` command when the context is
@@ -1251,7 +1296,11 @@ class NativeEngine(
                 if (tolerateMelodyFailure) {
                     runCatchingNonCancel { melody(start, "harmony:${config.sdkVersion}") }
                 } else {
-                    melody(start, "harmony:${config.sdkVersion}")
+                    try {
+                        melody(start, "harmony:${config.sdkVersion}")
+                    } catch (e: EngineException.HttpStatus) {
+                        emit(EngineEvent.Failure("melody start: ${e.message}"))
+                    }
                 }
             }
         } catch (t: Throwable) {
@@ -1299,13 +1348,17 @@ class NativeEngine(
             timeline.position(p, p.lastPosition, if (reasonEnd == "trackdone") 5 else 6)
             trackGeneration
         }
-        melody(
-            listOf(
-                Bodies.melodyMessage("track_stream_verification", Reports.streamVerification(p, sessionId, nextPlaybackId)),
-                Bodies.melodyMessage("jssdk_playback_stats", Reports.playbackStats(p, m, sessionId, reasonEnd, licences.lastLicenceLatencyMs, now, config.playbackStrategy)),
-            ),
-            "harmony:${config.sdkVersion}",
-        )
+        try {
+            melody(
+                listOf(
+                    Bodies.melodyMessage("track_stream_verification", Reports.streamVerification(p, sessionId, nextPlaybackId)),
+                    Bodies.melodyMessage("jssdk_playback_stats", Reports.playbackStats(p, m, sessionId, reasonEnd, licences.lastLicenceLatencyMs, now, config.playbackStrategy)),
+                ),
+                "harmony:${config.sdkVersion}",
+            )
+        } catch (e: EngineException.HttpStatus) {
+            emit(EngineEvent.Failure("melody finalize: ${e.message}"))
+        }
         putState(
             p, "track_data_finalized", putPosition, putPosition,
             stats = Reports.finalizedStats(p, m, licences.lastLicenceLatencyMs, now, config.playbackStrategy),
@@ -1475,6 +1528,10 @@ class NativeEngine(
         val endedNextTrack: SmTrack? = null,
         val endedNeedsStop: Boolean = false,
         val endedCrossfadeMs: Long = 0L,
+        val endedRepeatFallback: Triple<String, String?, String?>? = null,
+        val endedRepeatOnceConsumed: Boolean = false,
+        val endedReapplyRepeatTrack: Boolean = false,
+        val endedForcePlay: Boolean = false,
         val periodicFlush: Boolean = false,
         val resyncPos: Long? = null,
     ) {
@@ -1552,6 +1609,10 @@ class NativeEngine(
         var endedNextTrack: SmTrack? = null
         var endedNeedsStop = false
         var endedCrossfadeMs = 0L
+        var endedRepeatFallback: Triple<String, String?, String?>? = null
+        var endedRepeatOnceConsumed = false
+        var endedReapplyRepeatTrack = false
+        var endedForcePlay = false
 
         fun updateProgress(pos: Long) {
             if (p.playing) timeline.tick(p, pos)
@@ -1569,7 +1630,9 @@ class NativeEngine(
 
             val window = crossfadeFadeMsLocked(p)
             val remaining = p.durationMs - pos
-            if (window >= MIN_CROSSFADE_MS &&
+            val repeatingTrack = repeatMode == RepeatMode.TRACK || repeatMode == RepeatMode.TRACK_ONCE
+            if (!repeatingTrack &&
+                window >= MIN_CROSSFADE_MS &&
                 !muted &&
                 p.playing &&
                 !p.wantPaused &&
@@ -1684,7 +1747,61 @@ class NativeEngine(
                 } else {
                     endedShownPos = shown
                     val adv = findAdvanceTargetLocked(p)
-                    if (adv == null) {
+                    val mode = repeatMode
+                    if (mode == RepeatMode.TRACK || mode == RepeatMode.TRACK_ONCE) {
+                        val sameTrack = adv != null && !isAdTrack(adv.nextTrack, adv.nextState) &&
+                            adv.nextTrack.metadata.uri == p.track.metadata.uri
+                        val advIsAd = adv != null && isAdTrack(adv.nextTrack, adv.nextState)
+                        when {
+                            sameTrack -> {
+                                val targetAdv = adv!!
+                                lastFinalizedPosition = shown
+                                stateIndex = machine?.states?.indexOfFirst { it.id == targetAdv.nextState.id } ?: -1
+                                flushOnFirstPlay = true
+                                endedNext = targetAdv.next
+                                endedNextState = targetAdv.nextState
+                                endedNextTrack = targetAdv.nextTrack
+                                endedForcePlay = true
+                                if (mode == RepeatMode.TRACK_ONCE) {
+                                    repeatMode = RepeatMode.OFF
+                                    endedRepeatOnceConsumed = true
+                                } else if (targetAdv.nextState.options?.repeatingTrack == false) {
+                                    endedReapplyRepeatTrack = true
+                                }
+                            }
+                            advIsAd -> {
+                                val targetAdv = adv!!
+                                lastFinalizedPosition = shown
+                                machine?.let { sm ->
+                                    val outIdx = stateIndex.takeIf { it in sm.states.indices && sm.states[it].id == p.stateId }
+                                        ?: sm.states.indexOfFirst { it.id == p.stateId }
+                                    if (outIdx >= 0) {
+                                        findNonAdHintPairForStateLocked(sm.states[outIdx])?.let { (hintUri, hintProv) ->
+                                            if (hintUri != null) {
+                                                adNextHint = hintUri
+                                                adNextProvider = hintProv
+                                            }
+                                        }
+                                    }
+                                }
+                                stateIndex = machine?.states?.indexOfFirst { it.id == targetAdv.nextState.id } ?: -1
+                                flushOnFirstPlay = true
+                                endedNext = targetAdv.next
+                                endedNextState = targetAdv.nextState
+                                endedNextTrack = targetAdv.nextTrack
+                            }
+                            else -> {
+                                // Spotify dropped repeat-track and pointed advance elsewhere or ended the context:
+                                // replay the same song via host fallback instead of moving on.
+                                lastFinalizedPosition = shown
+                                endedRepeatFallback = Triple(p.track.metadata.uri, lastNonAdContextUri, p.provider)
+                                if (mode == RepeatMode.TRACK_ONCE) {
+                                    repeatMode = RepeatMode.OFF
+                                    endedRepeatOnceConsumed = true
+                                }
+                            }
+                        }
+                    } else if (adv == null) {
                         lastFinalizedPosition = null
                         endedNeedsStop = true
                     } else {
@@ -1708,6 +1825,7 @@ class NativeEngine(
                         endedNext = adv.next
                         endedNextState = adv.nextState
                         endedNextTrack = adv.nextTrack
+                        endedForcePlay = (mode == RepeatMode.CONTEXT) || !adv.next.endsContext
                         if (!muted && crossfadeSeconds > 0 && !p.crossfadeSuppressed && !player.supportsConcurrentPlayback) {
                             endedCrossfadeMs = minOf(crossfadeFadeMsLocked(p), 1_000L)
                         }
@@ -1753,6 +1871,10 @@ class NativeEngine(
             endedNextTrack = endedNextTrack,
             endedNeedsStop = endedNeedsStop,
             endedCrossfadeMs = endedCrossfadeMs,
+            endedRepeatFallback = endedRepeatFallback,
+            endedRepeatOnceConsumed = endedRepeatOnceConsumed,
+            endedReapplyRepeatTrack = endedReapplyRepeatTrack,
+            endedForcePlay = endedForcePlay,
             periodicFlush = periodicFlush,
             resyncPos = computeResyncPosLocked(
                 p = p,
@@ -1818,14 +1940,23 @@ class NativeEngine(
             var abortAdvance = false
             val nextIsAd = action.endedNextTrack != null && action.endedNextState != null &&
                 isAdTrack(action.endedNextTrack, action.endedNextState)
+            val fallback = action.endedRepeatFallback
             reportLock.withLock {
                 if (stateLock.withLock { trackGeneration != gen }) {
                     abortAdvance = true
                     return@withLock
                 }
-                finalize(p, "trackdone", if (nextIsAd) null else action.endedNextState?.id, shown, keepMachine = !nextIsAd)
+                val nextIdForFinalize = if (nextIsAd || fallback != null) null else action.endedNextState?.id
+                try {
+                    finalize(p, "trackdone", nextIdForFinalize, shown, keepMachine = !nextIsAd && fallback == null)
+                } catch (e: EngineException.HttpStatus) {
+                    emit(EngineEvent.Failure("finalize of ${p.track.metadata.uri}: ${e.message}"))
+                }
                 if (stateLock.withLock { trackGeneration != gen }) {
                     abortAdvance = true
+                    return@withLock
+                }
+                if (fallback != null) {
                     return@withLock
                 }
                 if (action.endedNeedsStop) {
@@ -1834,14 +1965,40 @@ class NativeEngine(
                     return@withLock
                 }
             }
-            if (!abortAdvance && !action.endedNeedsStop) {
+            if (abortAdvance) return@let
+            if (fallback != null) {
+                if (action.endedRepeatOnceConsumed) emit(EngineEvent.RepeatOnceConsumed)
+                emit(EngineEvent.RepeatTrackFallback(fallback.first, fallback.second, fallback.third, once = action.endedRepeatOnceConsumed))
+                return@let
+            }
+            if (!action.endedNeedsStop) {
                 val next = action.endedNext ?: return@let
                 val nextState = action.endedNextState ?: return@let
                 val nextTrack = action.endedNextTrack ?: return@let
                 load(
-                    nextState, nextTrack, nextState.initialPlaybackPosition ?: 0, next.paused, "trackdone", shown,
+                    nextState, nextTrack, nextState.initialPlaybackPosition ?: 0,
+                    if (action.endedForcePlay) false else next.paused, "trackdone", shown,
                     expectedGen = gen, crossfadeMs = action.endedCrossfadeMs,
                 )
+                if (action.endedRepeatOnceConsumed) {
+                    emit(EngineEvent.RepeatOnceConsumed)
+                    scope.launch {
+                        runCatchingNonCancel {
+                            if (repeatMode == RepeatMode.OFF && deviceId.isNotBlank()) {
+                                command("set_repeating_track", buildJsonObject { put("value", false) })
+                                command("set_repeating_context", buildJsonObject { put("value", false) })
+                            }
+                        }
+                    }
+                } else if (action.endedReapplyRepeatTrack) {
+                    scope.launch {
+                        runCatchingNonCancel {
+                            if (repeatMode == RepeatMode.TRACK && deviceId.isNotBlank()) {
+                                command("set_repeating_track", buildJsonObject { put("value", true) })
+                            }
+                        }
+                    }
+                }
             }
         }
 

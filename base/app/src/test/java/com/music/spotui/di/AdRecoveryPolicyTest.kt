@@ -198,4 +198,50 @@ class AdRecoveryPolicyTest {
         assertEquals(dealt, target.order)
         assertEquals(false, target.shuffle)
     }
+
+    @Test
+    fun repeatTrackReplaysCurrentTrackWithContextOrderAndIndexUntilUserSkipsAway() {
+        val dealt = listOf("spotify:track:t1", "spotify:track:t2", "spotify:track:t3")
+        val app = AdRecoveryTarget(
+            contextUri = "spotify:playlist:P1",
+            trackUri = "spotify:track:t3",
+            order = dealt,
+            shuffle = false,
+            playlistTracks = dealt,
+        )
+        val last = AdRecoveryTarget(
+            contextUri = "spotify:playlist:P1",
+            trackUri = "spotify:track:t2",
+            index = 1,
+            order = dealt,
+            shuffle = false,
+        )
+
+        val repeated = AdRecoveryPolicy.pickRecoveryTarget(
+            hintCtx = "spotify:playlist:P1",
+            hintTrack = "spotify:track:t3",
+            appTarget = app,
+            lastPlayed = last,
+            hintCurrentTrack = "spotify:track:t2",
+            repeatTrack = true,
+        )!!
+        assertEquals("spotify:playlist:P1", repeated.contextUri)
+        assertEquals("spotify:track:t2", repeated.trackUri)
+        assertEquals(1, repeated.index)
+        assertEquals(dealt, repeated.order)
+        assertEquals(false, repeated.shuffle)
+
+        // Explicit skip away from t2 while repeatTrack is active must still advance forward.
+        val skipped = AdRecoveryPolicy.pickRecoveryTarget(
+            hintCtx = "spotify:playlist:P1",
+            hintTrack = "spotify:track:t3",
+            appTarget = app,
+            lastPlayed = last,
+            hintCurrentTrack = "spotify:track:t2",
+            skippedFromTrack = "spotify:track:t2",
+            repeatTrack = true,
+        )!!
+        assertEquals("spotify:track:t3", skipped.trackUri)
+        assertEquals(2, skipped.index)
+    }
 }

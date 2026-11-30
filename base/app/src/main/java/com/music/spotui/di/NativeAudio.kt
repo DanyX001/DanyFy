@@ -93,6 +93,7 @@ internal object AdRecoveryPolicy {
         hintNextProvider: String? = null,
         repeatAll: Boolean = false,
         skippedFromTrack: String? = null,
+        repeatTrack: Boolean = false,
     ): AdRecoveryTarget? {
         fun clean(uri: String?) = uri?.takeIf { it.isNotBlank() && !it.startsWith("spotify:ad:") }
 
@@ -106,6 +107,54 @@ internal object AdRecoveryPolicy {
         val cleanSkippedFrom = clean(skippedFromTrack)
         val curTrack = cleanHintCur ?: cleanLastTrack
 
+        val knownListCtx = listOfNotNull(cleanAppCtx, cleanLastCtx)
+            .firstOrNull { !it.startsWith("spotify:album:") && !it.startsWith("spotify:track:") && !it.startsWith("spotify:episode:") }
+        val appPlaylist = appTarget?.playlistTracks?.takeIf { cleanAppCtx == knownListCtx || cleanAppCtx == null }
+        val curInKnownPlaylist = appPlaylist == null || curTrack == null || curTrack in appPlaylist
+        val ctx = when {
+            cleanHintCtx != null && cleanHintCtx.startsWith("spotify:album:") && knownListCtx != null && curInKnownPlaylist -> knownListCtx
+            cleanHintCtx != null -> cleanHintCtx
+            else -> cleanAppCtx ?: cleanLastCtx
+        }
+        val playlistForCtx = appTarget?.playlistTracks?.takeIf { cleanAppCtx == null || cleanAppCtx == ctx }
+        val isListContext = ctx != null && (ctx.startsWith("spotify:playlist:") || ctx.startsWith("spotify:collection:"))
+        val effectiveShuffle = appTarget?.shuffle ?: lastPlayed?.shuffle
+        val resolvedOrder = appTarget?.order?.takeIf { (ctx == null || it.isNotEmpty() && ctx == appTarget.contextUri) }
+
+        if (repeatTrack && curTrack != null && curTrack != cleanSkippedFrom) {
+            if (ctx == null || ctx.startsWith("spotify:track:") || (playlistForCtx != null && isListContext && curTrack !in playlistForCtx)) {
+                return AdRecoveryTarget(
+                    contextUri = curTrack,
+                    trackUri = null,
+                    index = null,
+                    order = null,
+                    shuffle = effectiveShuffle,
+                )
+            }
+            val checkedOrder = resolvedOrder?.takeIf { ctx == appTarget?.contextUri && it.isNotEmpty() }
+            val orderIndex = checkedOrder?.indexOf(curTrack)?.takeIf { it >= 0 }
+            val playlistIdx = if (checkedOrder == null && playlistForCtx != null) {
+                lastPlayed?.takeIf { it.contextUri == ctx && it.trackUri == curTrack }?.index
+                    ?.takeIf { it in playlistForCtx.indices && playlistForCtx[it] == curTrack }
+                    ?: playlistForCtx.indexOfFirst { it == curTrack }.takeIf { it >= 0 }
+            } else {
+                null
+            }
+            val resolvedIndex = when {
+                checkedOrder != null -> orderIndex
+                playlistIdx != null && playlistIdx >= INDEXED_ROW_FROM -> playlistIdx
+                lastPlayed?.contextUri == ctx && lastPlayed.trackUri == curTrack -> lastPlayed.index
+                else -> null
+            }
+            return AdRecoveryTarget(
+                contextUri = ctx,
+                trackUri = curTrack.takeIf { it != ctx },
+                index = resolvedIndex,
+                order = checkedOrder,
+                shuffle = if (checkedOrder != null) false else effectiveShuffle,
+            )
+        }
+
         // Autoplay tracks do not belong to the playlist context: play them standalone so Spotify
         // does not reject `(playlistCtx, nonPlaylistTrack)` and restart the playlist at song #1.
         if (cleanHintTrack != null && hintNextProvider.equals("autoplay", ignoreCase = true)) {
@@ -114,7 +163,7 @@ internal object AdRecoveryPolicy {
                 trackUri = null,
                 index = null,
                 order = null,
-                shuffle = appTarget?.shuffle ?: lastPlayed?.shuffle,
+                shuffle = effectiveShuffle,
             )
         }
         if (cleanHintTrack == null && cleanAppCtx != null && cleanAppCtx.startsWith("spotify:track:") &&
@@ -125,25 +174,11 @@ internal object AdRecoveryPolicy {
                 trackUri = null,
                 index = null,
                 order = null,
-                shuffle = appTarget?.shuffle ?: lastPlayed?.shuffle,
+                shuffle = effectiveShuffle,
             )
         }
 
-        // Defend against album `group_uri` poisoning when `hintCtx` collapsed to `spotify:album:...`
-        // while the known active list context (containing `curTrack`) is a playlist/collection.
-        val knownListCtx = listOfNotNull(cleanAppCtx, cleanLastCtx)
-            .firstOrNull { !it.startsWith("spotify:album:") && !it.startsWith("spotify:track:") && !it.startsWith("spotify:episode:") }
-        val appPlaylist = appTarget?.playlistTracks?.takeIf { cleanAppCtx == knownListCtx || cleanAppCtx == null }
-        val curInKnownPlaylist = appPlaylist == null || curTrack == null || curTrack in appPlaylist
-        val ctx = when {
-            cleanHintCtx != null && cleanHintCtx.startsWith("spotify:album:") && knownListCtx != null && curInKnownPlaylist -> knownListCtx
-            cleanHintCtx != null -> cleanHintCtx
-            else -> cleanAppCtx ?: cleanLastCtx
-        }
-
         val matchingAppTrack = cleanAppTrack?.takeIf { cleanAppCtx == null || cleanAppCtx == ctx || ctx == null }
-        val playlistForCtx = appTarget?.playlistTracks?.takeIf { cleanAppCtx == null || cleanAppCtx == ctx }
-        val isListContext = ctx != null && (ctx.startsWith("spotify:playlist:") || ctx.startsWith("spotify:collection:"))
         val verifiedHintTrack = cleanHintTrack?.takeIf { candidate ->
             candidate != cleanSkippedFrom &&
                 (playlistForCtx == null || !isListContext ||
@@ -155,8 +190,6 @@ internal object AdRecoveryPolicy {
             candidate != cleanSkippedFrom &&
                 (playlistForCtx == null || !isListContext || candidate in playlistForCtx)
         }
-        val effectiveShuffle = appTarget?.shuffle ?: lastPlayed?.shuffle
-        val resolvedOrder = appTarget?.order?.takeIf { (ctx == null || it.isNotEmpty() && ctx == appTarget.contextUri) }
 
         var track: String? = verifiedHintTrack ?: verifiedAppTrack
         var computedIndex: Int? = null
@@ -258,6 +291,9 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
     @Volatile internal var lastSkippedFromTrack: (() -> String?)? = null
     /** App-level callback invoked when a standalone track context finishes with no further state-machine transition. */
     @Volatile internal var onContextEnded: ((AdRecoveryTarget?) -> Unit)? = null
+    /** App-level callback invoked when native repeat-once replays the track and resets to off. */
+    @Volatile internal var onRepeatOnceConsumed: (() -> Unit)? = null
+    @Volatile private var localRepeatMode: Int = LocalRepeat.OFF
     @Volatile private var lastLocalPlay: AdRecoveryTarget? = null
     @Volatile private var recoveringAd = false
     @Volatile private var lastAdRecoveryAtMs = 0L
@@ -427,11 +463,51 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
             throw t
         }
     }
+    private fun engineRepeatModeOf(mode: Int): NativeEngine.RepeatMode = when (mode.coerceIn(0, 3)) {
+        LocalRepeat.ALL -> NativeEngine.RepeatMode.CONTEXT
+        LocalRepeat.ONE -> NativeEngine.RepeatMode.TRACK
+        LocalRepeat.ONCE -> NativeEngine.RepeatMode.TRACK_ONCE
+        else -> NativeEngine.RepeatMode.OFF
+    }
+
+    fun syncRepeatMode(mode: Int) {
+        val clamped = mode.coerceIn(0, 3)
+        localRepeatMode = clamped
+        engine?.syncRepeatMode(engineRepeatModeOf(clamped))
+    }
+
     override suspend fun setShuffle(on: Boolean) {
         val e = engine?.takeIf { it.now.value != null } ?: error("no active track on native engine")
         try {
             e.setShuffle(on)
             lastLocalPlay = lastLocalPlay?.let { cur -> if (cur.order.isNullOrEmpty()) cur.copy(shuffle = on) else cur }
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            noteCommandFailure(t)
+            throw t
+        }
+    }
+
+    override suspend fun setRepeat(mode: app.myspoti.api.Repeat) {
+        val target = when {
+            mode == app.myspoti.api.Repeat.TRACK && localRepeatMode == LocalRepeat.ONCE -> NativeEngine.RepeatMode.TRACK_ONCE
+            mode == app.myspoti.api.Repeat.TRACK -> {
+                localRepeatMode = LocalRepeat.ONE
+                NativeEngine.RepeatMode.TRACK
+            }
+            mode == app.myspoti.api.Repeat.CONTEXT -> {
+                localRepeatMode = LocalRepeat.ALL
+                NativeEngine.RepeatMode.CONTEXT
+            }
+            else -> {
+                localRepeatMode = LocalRepeat.OFF
+                NativeEngine.RepeatMode.OFF
+            }
+        }
+        val e = engine?.takeIf { it.now.value != null } ?: error("no active track on native engine")
+        try {
+            e.setRepeat(target)
         } catch (c: kotlinx.coroutines.CancellationException) {
             throw c
         } catch (t: Throwable) {
@@ -713,6 +789,8 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
             val snap = (failed ?: currentEngine)?.adRecoverySnapshot()
             val appTarget = explicitTarget ?: runCatching { adRecoveryTarget?.invoke(snap) }.getOrNull()
             val skippedFrom = runCatching { lastSkippedFromTrack?.invoke() }.getOrNull()
+            val curRepeat = SongPlayer.repeatMode.value
+            val repeatTrack = curRepeat == LocalRepeat.ONE || curRepeat == LocalRepeat.ONCE
             val rawTarget = AdRecoveryPolicy.pickRecoveryTarget(
                 hintCtx = snap?.contextUri,
                 hintTrack = snap?.nextTrackUri,
@@ -720,13 +798,15 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
                 lastPlayed = lastLocalPlay,
                 hintCurrentTrack = snap?.trackUri,
                 hintNextProvider = snap?.nextProvider,
-                repeatAll = SongPlayer.repeatMode.value == 1,
+                repeatAll = curRepeat == LocalRepeat.ALL,
                 skippedFromTrack = skippedFrom,
+                repeatTrack = repeatTrack,
             )
             val target = if (
-                rawTarget == null ||
-                (rawTarget.contextUri != null && rawTarget.contextUri.startsWith("spotify:track:") && rawTarget.trackUri == null &&
-                    (rawTarget.contextUri == snap?.trackUri || rawTarget.contextUri == skippedFrom))
+                !repeatTrack &&
+                (rawTarget == null ||
+                    (rawTarget.contextUri != null && rawTarget.contextUri.startsWith("spotify:track:") && rawTarget.trackUri == null &&
+                        (rawTarget.contextUri == snap?.trackUri || rawTarget.contextUri == skippedFrom)))
             ) {
                 val seedUri = snap?.trackUri ?: rawTarget?.contextUri ?: skippedFrom
                 val seedId = seedUri?.removePrefix("spotify:track:")?.takeIf { it.isNotBlank() && !it.startsWith("spotify:") }
@@ -750,6 +830,13 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
             } else {
                 rawTarget
             }
+            val replayingSameForOnce = curRepeat == LocalRepeat.ONCE &&
+                snap?.trackUri != null &&
+                (target?.trackUri == snap.trackUri || target?.contextUri == snap.trackUri)
+            if (replayingSameForOnce) {
+                localRepeatMode = LocalRepeat.OFF
+                runCatching { onRepeatOnceConsumed?.invoke() }
+            }
             adRecoveryTimes.addLast(now)
             lastAdRecoveryAtMs = now
             log("recycling native device after ad ($reason) -> ${target?.trackUri ?: target?.contextUri ?: "no target"}")
@@ -772,6 +859,9 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
             if (target?.contextUri == null) return@withLock false
             return@withLock runCatching {
                 val fresh = started(Graph.app, forceL3 = false)
+                if (replayingSameForOnce) {
+                    fresh.syncRepeatMode(NativeEngine.RepeatMode.OFF, configured = true)
+                }
                 foreground()
                 commandAtMs = System.currentTimeMillis()
                 lastLocalPlay = target
@@ -898,6 +988,7 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
             .also {
                 it.crossfadeSeconds = crossfadeSeconds
                 it.autoplayEnabled = com.music.spotui.data.preferences.AutoplayPref.on
+                it.syncRepeatMode(engineRepeatModeOf(localRepeatMode), configured = localRepeatMode != LocalRepeat.OFF)
             }
         // A pause the player made itself (focus lost, headphones out) becomes a pause command, so
         // the account's state follows and the engine reports it when the push comes back.
@@ -910,6 +1001,49 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
                     recoveringAd = true
                     MyspotiRuntime.spotify.player.clearAdStateForNativeRecovery()
                     scope.launch { recoverFromAd(e, "ad break ${ev.uri}") }
+                }
+                if (ev is EngineEvent.RepeatOnceConsumed) {
+                    localRepeatMode = LocalRepeat.OFF
+                    scope.launch { runCatching { onRepeatOnceConsumed?.invoke() } }
+                }
+                if (ev is EngineEvent.RepeatTrackFallback) {
+                    val last = lastLocalPlay
+                    scope.launch {
+                        if (engine !== e || recoveringAd || !on) return@launch
+                        foreground()
+                        commandAtMs = System.currentTimeMillis()
+                        if (ev.once) {
+                            e.syncRepeatMode(NativeEngine.RepeatMode.OFF, configured = true)
+                        }
+                        val fromAutoplay = ev.provider.equals("autoplay", ignoreCase = true)
+                        val rawCtx = ev.contextUri?.takeIf { it.isNotBlank() && !it.startsWith("spotify:ad:") }
+                            ?: last?.contextUri?.takeIf { it.isNotBlank() && !it.startsWith("spotify:ad:") }
+                        val canUseCtx = !fromAutoplay && rawCtx != null && rawCtx != ev.trackUri && !rawCtx.startsWith("spotify:track:")
+                        val cleanOrder = if (canUseCtx) last?.order?.takeIf { last.contextUri == rawCtx && ev.trackUri in it } else null
+                        val effectiveShuffle = if (cleanOrder != null) false else last?.shuffle
+                        val resolvedIdx = when {
+                            cleanOrder != null -> cleanOrder.indexOf(ev.trackUri).takeIf { it >= 0 }
+                            canUseCtx && last?.contextUri == rawCtx && last.trackUri == ev.trackUri -> last.index
+                            canUseCtx && last?.contextUri == rawCtx && last.playlistTracks != null ->
+                                last.playlistTracks.indexOfFirst { it == ev.trackUri }.takeIf { it >= 100 }
+                            else -> null
+                        }
+                        log("repeat track fallback -> ${ev.trackUri} (ctx=${if (canUseCtx) rawCtx else "standalone"})")
+                        runCatching {
+                            if (canUseCtx) {
+                                runCatching {
+                                    e.play(rawCtx!!, ev.trackUri, trackIndex = resolvedIdx, order = cleanOrder, shuffle = effectiveShuffle)
+                                }.getOrElse {
+                                    e.play(ev.trackUri, shuffle = last?.shuffle)
+                                }
+                            } else {
+                                e.play(ev.trackUri, shuffle = last?.shuffle)
+                            }
+                        }.onFailure { err ->
+                            noteCommandFailure(err)
+                            log("repeat track fallback failed: ${err.message}")
+                        }
+                    }
                 }
                 if (ev is EngineEvent.ContextEnded) {
                     val last = lastLocalPlay

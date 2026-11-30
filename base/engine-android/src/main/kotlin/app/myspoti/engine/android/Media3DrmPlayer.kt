@@ -386,8 +386,13 @@ class Media3DrmPlayer(
         if (released || gen != loadGen.get()) return
         this.licence = licence
         val targetUri = uriOf(media)
-        val earlyExisting = items[targetUri]
-        val earlyItem = if (earlyExisting != null && !earlyExisting.isCancelled) earlyExisting else CdnItem(media, http, log).also { items[targetUri] = it }
+        val earlyExisting = items[targetUri]?.takeIf {
+            !it.isCancelled && it.media.expiresAtMs > System.currentTimeMillis() + 60_000L
+        } ?: run {
+            items[targetUri]?.cancel()
+            null
+        }
+        val earlyItem = earlyExisting ?: CdnItem(media, http, log).also { items[targetUri] = it }
         earlyItem.warmInitialChunks()
         if (privacyMode && certificate == null) {
             val job = scope.async { ensureCertificate(licence) }
@@ -407,8 +412,13 @@ class Media3DrmPlayer(
             if (released || gen != loadGen.get()) return@withContext
             val outgoing = current
             val targetUri = uriOf(media)
-            val existing = items[targetUri]
-            val item = if (existing != null && !existing.isCancelled) existing else CdnItem(media, http, log).also { items[targetUri] = it }
+            val existing = items[targetUri]?.takeIf {
+                !it.isCancelled && it.media.expiresAtMs > System.currentTimeMillis() + 60_000L
+            } ?: run {
+                items[targetUri]?.cancel()
+                null
+            }
+            val item = existing ?: CdnItem(media, http, log).also { items[targetUri] = it }
 
             val canTryOverlap = crossfadeMs >= 500L &&
                 !muted &&
@@ -474,6 +484,7 @@ class Media3DrmPlayer(
                 }
             }
             val preloadedSession = preloads.remove(media.fileId)
+            preloadGen.incrementAndGet()
             val validPreload = preloadedSession?.takeIf { it.state != DrmSession.STATE_ERROR && it.state != DrmSession.STATE_RELEASED }
             if (preloadedSession != null && validPreload == null) {
                 log("preload ${media.trackUri}: discarding failed preload session (state=${preloadedSession.state})")

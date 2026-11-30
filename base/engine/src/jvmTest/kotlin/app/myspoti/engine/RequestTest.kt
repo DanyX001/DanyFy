@@ -197,4 +197,29 @@ class RequestTest {
         val override = built["options"]!!.jsonObject["player_options_override"]!!.jsonObject
         assertEquals("false", override["shuffling_context"]!!.jsonPrimitive.content)
     }
+
+    @Test
+    fun play_fields_includes_repeat_options_only_when_specified() {
+        val defaultOverride = Bodies.playFields(
+            firefox,
+            contextUri = "spotify:playlist:P1",
+            skipToUri = "spotify:track:t1",
+            skipToIndex = null,
+            feature = "harmony",
+        )["options"]!!.jsonObject["player_options_override"]!!.jsonObject
+        assertFalse("repeating_context" in defaultOverride)
+        assertFalse("repeating_track" in defaultOverride)
+
+        val repeatTrackOverride = Bodies.playFields(
+            firefox,
+            contextUri = "spotify:playlist:P1",
+            skipToUri = "spotify:track:t1",
+            skipToIndex = null,
+            feature = "harmony",
+            repeatingContext = true,
+            repeatingTrack = true,
+        )["options"]!!.jsonObject["player_options_override"]!!.jsonObject
+        assertEquals("true", repeatTrackOverride["repeating_context"]!!.jsonPrimitive.content)
+        assertEquals("true", repeatTrackOverride["repeating_track"]!!.jsonPrimitive.content)
+    }
 }

@@ -139,6 +139,7 @@ internal object Bodies {
     fun playFields(
         config: EngineConfig, contextUri: String, skipToUri: String?, skipToIndex: Int?, feature: String,
         order: List<String>? = null, orderStamp: Long = 0, shuffle: Boolean? = null,
+        repeatingContext: Boolean? = null, repeatingTrack: Boolean? = null,
     ): JsonObject = buildJsonObject {
         putJsonObject("context") {
             put("uri", contextUri)
@@ -163,6 +164,8 @@ internal object Bodies {
                     !order.isNullOrEmpty() -> put("shuffling_context", false)
                     shuffle != null -> put("shuffling_context", shuffle)
                 }
+                if (repeatingContext != null) put("repeating_context", repeatingContext)
+                if (repeatingTrack != null) put("repeating_track", repeatingTrack)
             }
         }
     }

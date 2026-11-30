@@ -77,6 +77,7 @@ class EngineStateTest {
         override suspend fun seek(positionMs: Long) { calls += "seek $positionMs" }
         override suspend fun next() { calls += "next"; onNext?.invoke() }
         override suspend fun previous() { calls += "previous" }
+        override suspend fun setRepeat(mode: Repeat) { calls += "setRepeat ${mode.name}" }
         override suspend fun skipTo(contextUri: String?, trackUri: String, trackUid: String?, provider: String?, order: List<String>?, shuffle: Boolean?, steps: Int?) {
             calls += "skipTo $contextUri $trackUri steps=$steps"
             onSkipTo?.invoke()
@@ -440,5 +441,21 @@ class EngineStateTest {
         runCurrent()
         assertFalse(player.adPlaying.value)
         assertEquals("spotify:track:B", player.state.value?.item?.uri)
+    }
+
+    @Test fun `setRepeat routes directly to native engine when holding playback and holds chosen repeat over lagging page state`() = time.test {
+        host.post("""{"type":"ready"}""")
+        engine.now.value = now("A", playing = true, positionMs = 0)
+        waitFor("engine state") { player.state.value != null }
+
+        player.setRepeat(Repeat.TRACK)
+        assertTrue("setRepeat TRACK" in engine.calls)
+        assertFalse("player.setRepeat" in host.calls)
+
+        // WebView lags behind reporting repeat=1 while native engine plays track A.
+        host.post(pageState(track("A"), paused = false, positionMs = 1_000))
+        waitFor("page state") { player.pageState.value != null }
+
+        assertEquals(Repeat.TRACK, player.state.value?.repeat)
     }
 }

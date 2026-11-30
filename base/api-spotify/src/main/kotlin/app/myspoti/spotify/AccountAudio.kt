@@ -65,6 +65,8 @@ interface AccountAudio {
     fun setCrossfadeSeconds(seconds: Int) {}
     /** Updates shuffle state on the native engine when active. */
     suspend fun setShuffle(on: Boolean) {}
+    /** Updates repeat mode directly on the native engine when active. */
+    suspend fun setRepeat(mode: app.myspoti.api.Repeat) {}
 
     suspend fun skipTo(
         contextUri: String?,

@@ -75,7 +75,10 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
         if (a?.holdsPlayback == true && !a.mirrors) {
             clusterSawAdUri = null
             if (webAdPlaying) webStaleAdDismissed = true
-            val shown = EngineStates.overlay(_state.value, a.now?.value)
+            val overlaid = EngineStates.overlay(_state.value, a.now?.value)
+            val shown = overlaid?.let { s ->
+                wantedRepeat?.let { w -> if (s.repeat != w) s.copy(repeat = w) else s } ?: s
+            }
             _shown.value = shown
             _playsElsewhere.value = false
             syncAdPlaying(false, shown)
@@ -2009,7 +2012,11 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
                 bridge.logger?.invoke("play outside the page failed (${e.message}): the page plays")
                 false
             }
-            if (played) return
+            if (played) {
+                repeatRestoreUntil = clock() + REPEAT_RESTORE_MS
+                repeatHeldUntil = 0L
+                return
+            }
         }
         playAsked(contextUri, trackUri, index, positionMs, cleanOrder, origin = if (mirroring) "mirror" else "user")
     }
@@ -2471,6 +2478,7 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
      * element was never read (a cold start).
      */
     private fun elsewhere(): Boolean? = when {
+        engineHolds() -> false
         lastPlay?.let { it.third >= lastMediaAt } == true -> false
         lastMedia == null -> null
         else -> remoteActive
@@ -2510,6 +2518,8 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
         wantedRepeat = mode
         repeatUnread = null
         repeatHeldUntil = clock() + RepeatRules.REPEAT_HOLD_MS
+        val a = outside()
+        if (a != null && a.holdsPlayback && !a.mirrors && tryOutside("setRepeat") { a.setRepeat(mode) }) return
         bridge.call("player.setRepeat", buildJsonObject { put("mode", mode.ordinal) })
     }
 

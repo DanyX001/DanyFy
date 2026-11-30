@@ -93,6 +93,13 @@ class EndContentInfo(
 )
 
 @Serializable
+class StateOptions(
+    @SerialName("shuffling_context") val shufflingContext: Boolean = false,
+    @SerialName("repeating_context") val repeatingContext: Boolean = false,
+    @SerialName("repeating_track") val repeatingTrack: Boolean = false,
+)
+
+@Serializable
 class SmState(
     @SerialName("state_id") val id: String,
     /** Index into [StateMachine.tracks]. */
@@ -102,6 +109,7 @@ class SmState(
     val transitions: Transitions = Transitions(),
     @SerialName("track_provider") val trackProvider: String? = null,
     @SerialName("end_content_info") val endContentInfo: EndContentInfo? = null,
+    val options: StateOptions? = null,
 )
 
 @Serializable

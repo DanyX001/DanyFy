@@ -8,9 +8,12 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -1080,6 +1083,147 @@ class SessionTest {
         val cmds = rig.http.requests.filter { "/connect-state/v1/player/command/" in it.url }.drop(beforeCmds)
             .map { rig.http.json(it)["command"]!!.jsonObject.str("endpoint") }
         assertEquals(listOf("set_shuffling_context", "skip_next", "skip_next", "skip_next"), cmds)
+    }
+
+    @Test
+    fun set_repeat_track_sends_connect_commands_and_play_includes_repeat_override() = runTest {
+        val rig = playing(this)
+        val beforeCmds = rig.http.count("/connect-state/v1/player/command/")
+
+        rig.engine.setRepeat(NativeEngine.RepeatMode.TRACK)
+        rig.engine.play("spotify:playlist:P1", "spotify:track:T1")
+
+        val cmds = rig.http.requests.filter { "/connect-state/v1/player/command/" in it.url }.drop(beforeCmds)
+        assertEquals(
+            listOf("set_repeating_context", "set_repeating_track", "play"),
+            cmds.map { rig.http.json(it)["command"]!!.jsonObject.str("endpoint") },
+        )
+        val playOverride = rig.http.json(cmds.last())["command"]!!.jsonObject["options"]!!.jsonObject["player_options_override"]!!.jsonObject
+        assertEquals("true", playOverride["repeating_context"]!!.jsonPrimitive.content)
+        assertEquals("true", playOverride["repeating_track"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun repeat_track_emits_fallback_instead_of_advancing_when_server_drops_repeat() = runTest {
+        val rig = Rig(backgroundScope)
+        val events = ArrayList<EngineEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { rig.engine.events.collect { events += it } }
+        rig.start()
+        rig.engine.handleDealerFrame(rig.replaceState(2, paused = false, seekTo = 0))
+        rig.engine.setRepeat(NativeEngine.RepeatMode.TRACK)
+        rig.engine.handlePlayerEvent(PlayerEvent.Playing(0))
+        rig.playFor(0, 153_500)
+
+        val loadsBefore = rig.player.calls.count { it.startsWith("load ") }
+        val expectedUri = rig.trackUriOf(2)
+        assertTrue(rig.trackUriOf(rig.advanceOf(2)) != expectedUri)
+
+        rig.engine.handlePlayerEvent(PlayerEvent.Ended(153_889))
+        runCurrent()
+
+        assertEquals(loadsBefore, rig.player.calls.count { it.startsWith("load ") })
+        val fallback = events.filterIsInstance<EngineEvent.RepeatTrackFallback>().single()
+        assertEquals(expectedUri, fallback.trackUri)
+        assertFalse(fallback.once)
+    }
+
+    @Test
+    fun repeat_track_keeps_playing_and_reapplies_when_same_track_advance_is_paused() = runTest {
+        val rig = Rig(backgroundScope)
+        val track2Idx = rig.states[2].jsonObject["track"]!!.jsonPrimitive.int
+        val selfLoopStates = kotlinx.serialization.json.JsonArray(
+            rig.states.mapIndexed { idx, el ->
+                val obj = el.jsonObject
+                when (idx) {
+                    2 -> kotlinx.serialization.json.JsonObject(
+                        obj + ("transitions" to kotlinx.serialization.json.buildJsonObject {
+                            put("advance", kotlinx.serialization.json.buildJsonObject {
+                                put("state_index", JsonPrimitive(3))
+                                put("paused", JsonPrimitive(true))
+                                put("ends_context", JsonPrimitive(false))
+                            })
+                        }),
+                    )
+                    3 -> kotlinx.serialization.json.JsonObject(
+                        obj + mapOf(
+                            "track" to JsonPrimitive(track2Idx),
+                            "options" to kotlinx.serialization.json.buildJsonObject {
+                                put("shuffling_context", JsonPrimitive(false))
+                                put("repeating_context", JsonPrimitive(true))
+                                put("repeating_track", JsonPrimitive(false))
+                            },
+                        ),
+                    )
+                    else -> el
+                }
+            },
+        )
+        rig.http.machine = kotlinx.serialization.json.JsonObject(rig.machine + ("states" to selfLoopStates))
+        rig.start()
+        val selfPushPayload = kotlinx.serialization.json.JsonObject(
+            rig.payload + mapOf(
+                "state_machine" to kotlinx.serialization.json.JsonObject(rig.machine + ("states" to selfLoopStates)),
+                "state_ref" to kotlinx.serialization.json.buildJsonObject {
+                    put("state_index", JsonPrimitive(2))
+                    put("paused", JsonPrimitive(false))
+                    put("active_alias", kotlinx.serialization.json.JsonNull)
+                },
+                "seek_to" to JsonPrimitive(0),
+            ),
+        )
+        val selfPushFrame = kotlinx.serialization.json.JsonObject(
+            Fixtures.json("dealer-replace-state.json") + ("payloads" to kotlinx.serialization.json.JsonArray(listOf(selfPushPayload))),
+        ).toString()
+
+        rig.engine.handleDealerFrame(selfPushFrame)
+        rig.engine.setRepeat(NativeEngine.RepeatMode.TRACK)
+        rig.engine.handlePlayerEvent(PlayerEvent.Playing(0))
+        rig.playFor(0, 10_000)
+
+        val beforeCmds = rig.http.count("/connect-state/v1/player/command/")
+        rig.engine.handlePlayerEvent(PlayerEvent.Ended(153_889))
+        runCurrent()
+
+        val lastLoad = rig.player.calls.last { it.startsWith("load ") }
+        assertTrue(lastLoad.endsWith("play=true"), "expected force play=true on repeat loop, was: $lastLoad")
+        assertTrue(rig.trackUriOf(2) in lastLoad)
+        val cmdsAfter = rig.http.requests.filter { "/connect-state/v1/player/command/" in it.url }.drop(beforeCmds)
+            .map { rig.http.json(it)["command"]!!.jsonObject }
+        assertTrue(cmdsAfter.any { it.str("endpoint") == "set_repeating_track" && it["value"]!!.jsonPrimitive.content == "true" })
+    }
+
+    @Test
+    fun ended_advances_normally_when_melody_returns_400() = runTest {
+        val rig = playing(this)
+        rig.playFor(10_000, 153_500)
+        rig.http.failNext("/melody/v1/msg/batch", 400, times = 2)
+
+        rig.engine.handlePlayerEvent(PlayerEvent.Ended(153_889))
+        runCurrent()
+
+        val nextTrackUri = rig.trackUriOf(rig.advanceOf(2))
+        assertTrue(rig.player.calls.any { it.startsWith("load $nextTrackUri") })
+    }
+
+    @Test
+    fun repeat_track_once_replays_once_emits_consumed_and_turns_off() = runTest {
+        val rig = Rig(backgroundScope)
+        val events = ArrayList<EngineEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { rig.engine.events.collect { events += it } }
+        rig.start()
+        rig.engine.handleDealerFrame(rig.replaceState(2, paused = false, seekTo = 0))
+        rig.engine.setRepeat(NativeEngine.RepeatMode.TRACK_ONCE)
+        rig.engine.handlePlayerEvent(PlayerEvent.Playing(0))
+        rig.playFor(0, 153_500)
+
+        rig.engine.handlePlayerEvent(PlayerEvent.Ended(153_889))
+        runCurrent()
+
+        val fallback = events.filterIsInstance<EngineEvent.RepeatTrackFallback>().single()
+        assertEquals(rig.trackUriOf(2), fallback.trackUri)
+        assertTrue(fallback.once)
+        assertEquals(1, events.filterIsInstance<EngineEvent.RepeatOnceConsumed>().size)
+        assertEquals(NativeEngine.RepeatMode.OFF, rig.engine.repeatMode)
     }
 
     /** A rig playing state 2 from 0, 10 s in (started_playing sent, next track preloaded). */
