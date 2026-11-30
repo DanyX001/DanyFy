@@ -6,11 +6,12 @@ import com.music.spotui.ui.components.mixWave
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.positionChanged
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -1201,7 +1202,7 @@ private fun ElapsedLabel(playing: Boolean, override: Long?, position: () -> Long
     Text(text = format(override ?: now), color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, lineHeight = 14.sp)
 }
 
-/** Thin Spotify-style seek bar: 2dp track, small white thumb, drag to scrub. */
+/** Thin Spotify-style seek bar: 2dp track, small white thumb, press and hold to scrub. */
 @Composable
 fun SpotifySeekBar(
     fraction: () -> Float,
@@ -1210,6 +1211,15 @@ fun SpotifySeekBar(
     modifier: Modifier = Modifier,
 ) {
     var widthPx by remember { mutableStateOf(1f) }
+    var scrubbing by remember { mutableStateOf(false) }
+    val gestureScope = androidx.compose.runtime.rememberCoroutineScope()
+    val currentDrag by androidx.compose.runtime.rememberUpdatedState(onDrag)
+    val currentRelease by androidx.compose.runtime.rememberUpdatedState(onRelease)
+    val thumbRadius by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (scrubbing) 7.dp else 5.dp,
+        animationSpec = tween(durationMillis = 120),
+        label = "seekThumbRadius",
+    )
     val seekDescription = stringResource(R.string.playback_seek_description)
     // Read only in semantics: playback ticks do not recompose the player.
     // Whole percent updates also avoid publishing a new semantic value every frame.
@@ -1238,16 +1248,47 @@ fun SpotifySeekBar(
             }
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(Unit) {
-                detectTapGestures { o -> onDrag((o.x / widthPx).coerceIn(0f, 1f)); onRelease() }
-            }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = { o -> onDrag((o.x / widthPx).coerceIn(0f, 1f)) },
-                    onDragEnd = { onRelease() },
-                    onDragCancel = { onRelease() },
-                ) { change, _ ->
-                    change.consume()
-                    onDrag((change.position.x / widthPx).coerceIn(0f, 1f))
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var gestureAlive = true
+                    var engaged = false
+                    var lastX = down.position.x
+                    val holdJob: kotlinx.coroutines.Job = gestureScope.launch {
+                        delay(220L)
+                        if (!gestureAlive || engaged) return@launch
+                        engaged = true
+                        scrubbing = true
+                        com.music.spotui.di.Haptics.tick()
+                        currentDrag((lastX / widthPx).coerceIn(0f, 1f))
+                    }
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                            lastX = pointer.position.x
+                            if (!pointer.pressed) {
+                                if (engaged) pointer.consume()
+                                break
+                            }
+                            if (!engaged) {
+                                val dx = pointer.position.x - down.position.x
+                                val dy = pointer.position.y - down.position.y
+                                val slop = viewConfiguration.touchSlop
+                                if (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop) {
+                                    holdJob.cancel()
+                                    break
+                                }
+                            } else if (pointer.positionChanged()) {
+                                currentDrag((pointer.position.x / widthPx).coerceIn(0f, 1f))
+                                pointer.consume()
+                            }
+                        }
+                    } finally {
+                        gestureAlive = false
+                        holdJob.cancel()
+                        scrubbing = false
+                        if (engaged) currentRelease()
+                    }
                 }
             }
     ) {
@@ -1257,7 +1298,7 @@ fun SpotifySeekBar(
         val f = fraction().coerceIn(0f, 1f)
         drawLine(Color.White.copy(alpha = 0.3f), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), track, androidx.compose.ui.graphics.StrokeCap.Round)
         drawLine(Color.White, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width * f, y), track, androidx.compose.ui.graphics.StrokeCap.Round)
-        drawCircle(Color.White, radius = 5.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * f, y))
+        drawCircle(Color.White, radius = thumbRadius.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * f, y))
     }
 }
 

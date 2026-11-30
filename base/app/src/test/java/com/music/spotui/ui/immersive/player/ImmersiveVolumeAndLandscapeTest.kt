@@ -382,4 +382,98 @@ class ImmersiveVolumeAndLandscapeTest {
         assertEquals(1080, quoteCard.width)
         assertEquals(1920, quoteCard.height)
     }
+
+    @Test
+    fun holdToScrubSliderIgnoresTapAndQuickSwipeUntilHeldPastDelay() {
+        var progress by mutableFloatStateOf(0.20f)
+        val grabs = mutableListOf<Boolean>()
+        var changes = 0
+        var finishes = 0
+
+        rule.setContent {
+            Box(Modifier.width(300.dp)) {
+                ThinSlider(
+                    value = { progress },
+                    onValueChange = {
+                        progress = it
+                        changes++
+                    },
+                    onValueChangeFinished = { finishes++ },
+                    holdToScrub = true,
+                    variableScrubSpeed = true,
+                    onGrabChanged = { grabs.add(it) },
+                    modifier = Modifier.testTag("scrub"),
+                )
+            }
+        }
+
+        val node = rule.onNodeWithTag("scrub")
+        // Bare tap at 80% must NOT jump playback position or fire callbacks.
+        node.performTouchInput { click(Offset(width * 0.80f, centerY)) }
+        rule.waitForIdle()
+        assertEquals(0.20f, progress, 0.001f)
+        assertEquals(0, changes)
+        assertEquals(0, finishes)
+        assertTrue(grabs.isEmpty())
+
+        // Quick horizontal swipe past touchSlop before hold threshold must NOT seek.
+        node.performTouchInput {
+            down(Offset(width * 0.25f, centerY))
+            moveBy(Offset(width * 0.45f, 0f))
+            up()
+        }
+        rule.waitForIdle()
+        assertEquals(0.20f, progress, 0.001f)
+        assertEquals(0, changes)
+        assertEquals(0, finishes)
+
+        // Pressing and holding >= 220ms unlocks scrubbing, seeks smoothly, and commits on release.
+        node.performTouchInput { down(Offset(width * 0.40f, centerY)) }
+        rule.mainClock.advanceTimeBy(250)
+        rule.waitForIdle()
+        assertEquals(listOf(true), grabs)
+        assertEquals(0.40f, progress, 0.03f)
+
+        node.performTouchInput {
+            moveBy(Offset(width * 0.30f, 0f))
+            up()
+        }
+        rule.waitForIdle()
+        assertEquals(listOf(true, false), grabs)
+        assertEquals(0.70f, progress, 0.04f)
+        assertEquals(1, finishes)
+    }
+
+    @Test
+    fun smoothVolumeRowRespondsDirectlyToTouchAndDrag() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        val audio = ctx.getSystemService(AudioManager::class.java)!!
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val volume = PlayerVolume(audio, scope)
+        try {
+            rule.setContent {
+                SpotuiTheme {
+                    CompositionLocalProvider(LocalPlayerTint provides Color.White) {
+                        Box(Modifier.width(300.dp).testTag("volWrap")) {
+                            VolumeRow(volume)
+                        }
+                    }
+                }
+            }
+
+            // Touching near 60% inside VolumeRow moves volume immediately without a swipe deadzone.
+            rule.onNodeWithTag("volWrap").performTouchInput {
+                down(Offset(width * 0.30f, centerY))
+                moveBy(Offset(width * 0.30f, 0f))
+            }
+            rule.waitForIdle()
+            assertTrue("Volume should follow touch smoothly: ${volume.dragFraction}", volume.dragging && volume.dragFraction > 0.45f)
+
+            rule.onNodeWithTag("volWrap").performTouchInput { up() }
+            rule.waitForIdle()
+            assertFalse(volume.dragging)
+        } finally {
+            scope.cancel()
+        }
+    }
 }

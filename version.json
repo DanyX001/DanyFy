@@ -1,9 +1,9 @@
 {
-  "version": "1.0.240",
-  "versionCode": 240,
+  "version": "1.0.241",
+  "versionCode": 241,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.240-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.240-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.240-Universal.apk",
-  "notes": "- Rock-Solid Repeat-1 & Repeat Once on Native Audio: NativeEngine now sends set_repeating_track and set_repeating_context directly and includes repeating_track/repeating_context in play requests\n- Never Drops Repeat-1 After ~5 Loops or Ads: Automatically replays the repeated track when Spotify's state machine drops track repeat, during ad-break recovery (AdRecoveryPolicy repeatTrack), and on standalone context end\n- Fixed Track-End 0:00 Paused Freeze: Natural track ends never pause mid-loop (unless ends_context triggers when repeat is off), and HTTP 400 melody telemetry responses no longer abort advancing or looping to the next track\n- Same-Track Loop Media3 Hardening: Validates CDN token expiry before item reuse and isolates in-flight preloads from active DRM sessions"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.241-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.241-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.241-Universal.apk",
+  "notes": "- Smooth Volume Bar: Made the volume slider respond smoothly on direct touch and drag like the time bar, with a non-bouncy spring follower and echo suppression against delayed Android system volume broadcasts\n- Press-and-Hold Seek Bar Protection: The song progress bar in the Immersive, Classic, and Lyrics players now requires a 220ms press-and-hold (with haptic confirmation) before scrubbing moves, preventing accidental taps or brushes from skipping playback"
 }

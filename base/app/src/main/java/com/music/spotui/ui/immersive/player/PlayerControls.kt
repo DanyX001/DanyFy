@@ -16,6 +16,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -184,6 +185,8 @@ internal fun PlayerScrubber(
             onValueChangeFinished = { scrub.release { onSeek((it * (state.seekLengthMs?.invoke() ?: state.durationMs)).toLong()) } },
             loading = state.buffering && !scrub.scrubbing,
             variableScrubSpeed = true,
+            holdToScrub = true,
+            onGrabChanged = { if (it) Haptics.tick() },
             onScrubSpeedChange = { speed ->
                 if (speed != null && scrubSpeed != null && speed != scrubSpeed) Haptics.tick()
                 scrubSpeed = speed
@@ -453,14 +456,19 @@ private fun TransportGlyph(
 /** How tall [VolumeRow] is: its bar's touch strip (10dp drawn at its thickest, plus 22dp). */
 internal val VOLUME_ROW_HEIGHT = 32.dp
 
-/** The volume bar between its two speaker glyphs; swipe-only with GPU grab bounce feedback. */
+/** The volume bar between its two speaker glyphs; glides smoothly on touch like the time bar. */
 @Composable
 internal fun VolumeRow(volume: PlayerVolume) {
     var grabbed by remember { mutableStateOf(false) }
     val grabBounce = animateFloatAsState(
         targetValue = if (grabbed) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.44f, stiffness = 520f),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
         label = "volumeSpeakerGrab",
+    )
+    val smoothVolume = animateFloatAsState(
+        targetValue = if (volume.dragging) volume.dragFraction else volume.level.value,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 900f),
+        label = "volumeSmoothFill",
     )
     val tint = LocalPlayerTint.current
     Row(
@@ -484,12 +492,12 @@ internal fun VolumeRow(volume: PlayerVolume) {
         )
         Spacer(Modifier.width(10.dp))
         ThinSlider(
-            value = { if (volume.dragging) volume.dragFraction else volume.level.value },
+            value = { smoothVolume.value },
             onValueChange = volume::drag,
             onValueChangeFinished = volume::release,
-            idleHeight = 6.dp,
-            activeHeight = 11.dp,
-            swipeOnly = true,
+            idleHeight = 7.dp,
+            activeHeight = 12.dp,
+            swipeOnly = false,
             onGrabChanged = { on ->
                 grabbed = on
                 if (on) Haptics.tick()

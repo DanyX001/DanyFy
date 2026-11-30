@@ -92,6 +92,7 @@ fun ThinSlider(
     onGrabChanged: ((Boolean) -> Unit)? = null,
     variableScrubSpeed: Boolean = false,
     onScrubSpeedChange: ((ScrubSpeed?) -> Unit)? = null,
+    holdToScrub: Boolean = false,
 ) = ThinSlider(
     value = { value },
     onValueChange = onValueChange,
@@ -106,6 +107,7 @@ fun ThinSlider(
     onGrabChanged = onGrabChanged,
     variableScrubSpeed = variableScrubSpeed,
     onScrubSpeedChange = onScrubSpeedChange,
+    holdToScrub = holdToScrub,
 )
 
 /**
@@ -146,6 +148,11 @@ fun ThinSlider(
      */
     variableScrubSpeed: Boolean = false,
     onScrubSpeedChange: ((ScrubSpeed?) -> Unit)? = null,
+    /**
+     * When true, bare taps and quick brushes are ignored; the user must press and hold for
+     * [HOLD_SCRUB_DELAY_MS] before scrubbing begins.
+     */
+    holdToScrub: Boolean = false,
 ) {
     var pressed by remember { mutableStateOf(false) }
     var grabbed by remember { mutableStateOf(false) }
@@ -168,8 +175,8 @@ fun ThinSlider(
         label = "sliderExpand",
     )
     val grabAnim = remember { Animatable(1f) }
-    LaunchedEffect(swipeOnly, pressed, grabbed) {
-        if (!swipeOnly) {
+    LaunchedEffect(swipeOnly, holdToScrub, pressed, grabbed) {
+        if (!swipeOnly && !holdToScrub) {
             if (grabAnim.value != 1f) grabAnim.snapTo(1f)
             return@LaunchedEffect
         }
@@ -181,7 +188,7 @@ fun ThinSlider(
                     animationSpec = spring(dampingRatio = 0.36f, stiffness = 560f),
                 )
             }
-            pressed -> {
+            pressed && swipeOnly -> {
                 grabAnim.animateTo(
                     targetValue = GRAB_SQUEEZE_SCALE,
                     animationSpec = tween(durationMillis = 80, easing = FastOutSlowInEasing),
@@ -226,39 +233,67 @@ fun ThinSlider(
             .fillMaxWidth()
             // Generous invisible touch target — the visible bar is only ~7dp.
             .height(activeHeight + 22.dp)
-            // One gesture loop for both drags and swipe-only relative scrubbing.
-            .pointerInput(swipeOnly, variableScrubSpeed) {
+            // One gesture loop for direct drags, swipe-only scrubbing, and press-and-hold scrubbing.
+            .pointerInput(swipeOnly, variableScrubSpeed, holdToScrub) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    pressed = true
+                    var gestureAlive = true
                     var isGrabbed = false
-                    var horizontalActive = !swipeOnly
+                    var horizontalActive = !swipeOnly && !holdToScrub
                     var anchorX = down.position.x
                     var anchorValue = currentValue().coerceIn(0f, 1f)
                     var scrubSpeed = ScrubSpeed.FULL
                     var scrubFrac = (down.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                     var prevX = down.position.x
+                    var lastPos = down.position
+                    var holdAnchorY = down.position.y
                     var holdJob: Job? = null
 
-                    if (swipeOnly) {
-                        holdJob = gestureScope.launch {
-                            delay(HOLD_GRAB_DELAY_MS)
-                            if (pressed && !isGrabbed) {
-                                isGrabbed = true
-                                grabbed = true
-                                grabChanged?.invoke(true)
+                    when {
+                        swipeOnly -> {
+                            pressed = true
+                            holdJob = gestureScope.launch {
+                                delay(HOLD_GRAB_DELAY_MS)
+                                if (gestureAlive && !isGrabbed) {
+                                    isGrabbed = true
+                                    grabbed = true
+                                    grabChanged?.invoke(true)
+                                }
                             }
                         }
-                    } else {
-                        sliding = true
-                        if (variableScrubSpeed) speedChanged?.invoke(ScrubSpeed.FULL)
-                        change(scrubFrac)
+                        holdToScrub -> {
+                            holdJob = gestureScope.launch {
+                                delay(HOLD_SCRUB_DELAY_MS)
+                                if (!gestureAlive || horizontalActive) return@launch
+                                pressed = true
+                                isGrabbed = true
+                                grabbed = true
+                                horizontalActive = true
+                                sliding = true
+                                holdAnchorY = lastPos.y
+                                scrubFrac = (lastPos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                prevX = lastPos.x
+                                grabChanged?.invoke(true)
+                                if (variableScrubSpeed) speedChanged?.invoke(ScrubSpeed.FULL)
+                                change(scrubFrac)
+                            }
+                        }
+                        else -> {
+                            pressed = true
+                            sliding = true
+                            isGrabbed = true
+                            grabbed = true
+                            grabChanged?.invoke(true)
+                            if (variableScrubSpeed) speedChanged?.invoke(ScrubSpeed.FULL)
+                            change(scrubFrac)
+                        }
                     }
 
                     try {
                         while (true) {
                             val event = awaitPointerEvent()
                             val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                            lastPos = pointer.position
                             if (!pointer.pressed) {
                                 if (horizontalActive) pointer.consume()
                                 break
@@ -266,31 +301,39 @@ fun ThinSlider(
                             if (!horizontalActive) {
                                 val dx = pointer.position.x - down.position.x
                                 val dy = pointer.position.y - down.position.y
-                                val slop = viewConfiguration.touchSlop * 0.65f
-                                if (abs(dy) > viewConfiguration.touchSlop && abs(dy) > abs(dx)) {
-                                    // Yield vertical motion (e.g. sheet dismiss) without changing volume.
-                                    break
-                                }
-                                if (abs(dx) >= slop && abs(dx) >= abs(dy)) {
-                                    holdJob?.cancel()
-                                    horizontalActive = true
-                                    sliding = true
-                                    if (!isGrabbed) {
-                                        isGrabbed = true
-                                        grabbed = true
-                                        grabChanged?.invoke(true)
+                                if (holdToScrub) {
+                                    val slop = viewConfiguration.touchSlop
+                                    if (abs(dx) > slop || abs(dy) > slop) {
+                                        holdJob?.cancel()
+                                        break
                                     }
-                                    anchorX = down.position.x + kotlin.math.sign(dx) * slop
-                                    anchorValue = currentValue().coerceIn(0f, 1f)
-                                    val w = size.width.coerceAtLeast(1).toFloat()
-                                    val raw = anchorValue + (pointer.position.x - anchorX) / w
-                                    val clamped = raw.coerceIn(0f, 1f)
-                                    if (raw <= 0f || raw >= 1f) {
-                                        anchorValue = clamped
-                                        anchorX = pointer.position.x
+                                } else {
+                                    val slop = viewConfiguration.touchSlop * 0.65f
+                                    if (abs(dy) > viewConfiguration.touchSlop && abs(dy) > abs(dx)) {
+                                        // Yield vertical motion (e.g. sheet dismiss) without changing volume.
+                                        break
                                     }
-                                    change(clamped)
-                                    pointer.consume()
+                                    if (abs(dx) >= slop && abs(dx) >= abs(dy)) {
+                                        holdJob?.cancel()
+                                        horizontalActive = true
+                                        sliding = true
+                                        if (!isGrabbed) {
+                                            isGrabbed = true
+                                            grabbed = true
+                                            grabChanged?.invoke(true)
+                                        }
+                                        anchorX = down.position.x + kotlin.math.sign(dx) * slop
+                                        anchorValue = currentValue().coerceIn(0f, 1f)
+                                        val w = size.width.coerceAtLeast(1).toFloat()
+                                        val raw = anchorValue + (pointer.position.x - anchorX) / w
+                                        val clamped = raw.coerceIn(0f, 1f)
+                                        if (raw <= 0f || raw >= 1f) {
+                                            anchorValue = clamped
+                                            anchorX = pointer.position.x
+                                        }
+                                        change(clamped)
+                                        pointer.consume()
+                                    }
                                 }
                             } else if (pointer.positionChanged()) {
                                 if (swipeOnly) {
@@ -303,7 +346,7 @@ fun ThinSlider(
                                     }
                                     change(clamped)
                                 } else if (variableScrubSpeed) {
-                                    val verticalDp = abs(pointer.position.y - down.position.y) / density
+                                    val verticalDp = abs(pointer.position.y - holdAnchorY) / density
                                     val nextSpeed = scrubSpeedForVerticalDp(verticalDp)
                                     if (nextSpeed != scrubSpeed) {
                                         scrubSpeed = nextSpeed
@@ -324,12 +367,13 @@ fun ThinSlider(
                             }
                         }
                     } finally {
+                        gestureAlive = false
                         holdJob?.cancel()
                         val wasGrabbed = isGrabbed
                         val wasSliding = horizontalActive
                         pressed = false
                         sliding = false
-                        if (variableScrubSpeed) speedChanged?.invoke(null)
+                        if (variableScrubSpeed && wasSliding) speedChanged?.invoke(null)
                         if (wasGrabbed) {
                             grabbed = false
                             grabChanged?.invoke(false)
@@ -409,6 +453,7 @@ fun ThinSlider(
 }
 
 private const val HOLD_GRAB_DELAY_MS = 120L
+private const val HOLD_SCRUB_DELAY_MS = 220L
 private const val GRAB_SQUEEZE_SCALE = 0.985f
 private const val GRAB_HELD_SCALE = 1.022f
 private const val GRAB_POP_VELOCITY = 1.8f

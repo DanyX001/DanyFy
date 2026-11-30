@@ -24,10 +24,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.positionChanged
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -892,28 +892,71 @@ private fun LyricsSeekBar(progress: () -> Float, color: Color, onSeek: (Float) -
     var widthPx by remember { mutableStateOf(1f) }
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableStateOf(0f) }
-    val dragState = rememberDraggableState { delta -> dragValue = (dragValue + delta / widthPx).coerceIn(0f, 1f) }
+    val gestureScope = androidx.compose.runtime.rememberCoroutineScope()
+    val currentProgress by androidx.compose.runtime.rememberUpdatedState(progress)
+    val currentSeek by androidx.compose.runtime.rememberUpdatedState(onSeek)
+    val thumbRadius by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (dragging) 8.dp else 6.dp,
+        animationSpec = tween(durationMillis = 120),
+        label = "lyricsSeekThumbRadius",
+    )
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
             .height(24.dp)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-            .pointerInput(widthPx) {
-                detectTapGestures { onSeek((it.x / widthPx).coerceIn(0f, 1f)) }
-            }
-            .draggable(
-                state = dragState,
-                orientation = Orientation.Horizontal,
-                onDragStarted = { dragging = true; dragValue = progress() },
-                onDragStopped = { dragging = false; onSeek(dragValue) },
-            ),
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var gestureAlive = true
+                    var engaged = false
+                    var lastX = down.position.x
+                    val holdJob: kotlinx.coroutines.Job = gestureScope.launch {
+                        kotlinx.coroutines.delay(220L)
+                        if (!gestureAlive || engaged) return@launch
+                        engaged = true
+                        dragging = true
+                        dragValue = (lastX / widthPx).coerceIn(0f, 1f)
+                        com.music.spotui.di.Haptics.tick()
+                    }
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                            lastX = pointer.position.x
+                            if (!pointer.pressed) {
+                                if (engaged) pointer.consume()
+                                break
+                            }
+                            if (!engaged) {
+                                val dx = pointer.position.x - down.position.x
+                                val dy = pointer.position.y - down.position.y
+                                val slop = viewConfiguration.touchSlop
+                                if (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop) {
+                                    holdJob.cancel()
+                                    break
+                                }
+                            } else if (pointer.positionChanged()) {
+                                dragValue = (pointer.position.x / widthPx).coerceIn(0f, 1f)
+                                pointer.consume()
+                            }
+                        }
+                    } finally {
+                        gestureAlive = false
+                        holdJob.cancel()
+                        val finalValue = dragValue
+                        dragging = false
+                        if (engaged) currentSeek(finalValue)
+                    }
+                }
+            },
     ) {
-        val value = if (dragging) dragValue else progress()
+        val value = if (dragging) dragValue else currentProgress()
         val h = 3.dp.toPx()
         val y = size.height / 2f
         drawRoundRect(color.copy(alpha = 0.3f), Offset(0f, y - h / 2), Size(size.width, h), CornerRadius(h / 2))
         drawRoundRect(color, Offset(0f, y - h / 2), Size(size.width * value, h), CornerRadius(h / 2))
-        drawCircle(color, radius = 6.dp.toPx(), center = Offset(size.width * value, y))
+        drawCircle(color, radius = thumbRadius.toPx(), center = Offset(size.width * value, y))
     }
 }
 

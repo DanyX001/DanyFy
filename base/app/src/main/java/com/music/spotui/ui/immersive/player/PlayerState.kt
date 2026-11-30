@@ -124,6 +124,7 @@ internal class PlayerVolume(
     var dragging by mutableStateOf(false)
         private set
     private var lastSentStep = Int.MIN_VALUE
+    @Volatile private var lastLocalChangeAtMs = 0L
 
     private val remote: Boolean get() = com.music.spotui.di.SongPlayer.isRemoteVolumeActive()
 
@@ -131,8 +132,13 @@ internal class PlayerVolume(
         if (remote) com.music.spotui.di.SongPlayer.remoteVolume / 100f
         else audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
 
+    fun shouldIgnoreSystemEcho(reportedLevel: Float): Boolean =
+        android.os.SystemClock.elapsedRealtime() - lastLocalChangeAtMs < 450L &&
+            abs(reportedLevel - dragFraction) <= (1.5f / max)
+
     fun drag(to: Float) {
         val clamped = to.coerceIn(0f, 1f)
+        lastLocalChangeAtMs = android.os.SystemClock.elapsedRealtime()
         if (!dragging) {
             dragging = true
             lastSentStep = Int.MIN_VALUE
@@ -159,6 +165,7 @@ internal class PlayerVolume(
 
     fun release() {
         if (!dragging) return
+        lastLocalChangeAtMs = android.os.SystemClock.elapsedRealtime()
         val finalFraction = dragFraction
         scope.launch { level.snapTo(finalFraction) }
         lastSentStep = Int.MIN_VALUE
@@ -187,9 +194,11 @@ internal fun rememberPlayerVolume(): PlayerVolume {
     // Read here so the bar follows a Connect/Cast device appearing and its reported volume.
     val remote = com.music.spotui.di.SongPlayer.isRemoteVolumeActive()
     val remoteLevel = com.music.spotui.di.SongPlayer.remoteVolume
-    // Glide to the level the system (or the device) reports, but never fight the finger.
+    // Glide to the level the system (or the device) reports, but never fight the finger or snap back to quantized echoes.
     LaunchedEffect(system, remote, remoteLevel) {
-        if (!volume.dragging) volume.level.animateTo(volume.read(), tween(durationMillis = 220, easing = FastOutSlowInEasing))
+        if (!volume.dragging && (remote || !volume.shouldIgnoreSystemEcho(system))) {
+            volume.level.animateTo(volume.read(), tween(durationMillis = 220, easing = FastOutSlowInEasing))
+        }
     }
     return volume
 }
