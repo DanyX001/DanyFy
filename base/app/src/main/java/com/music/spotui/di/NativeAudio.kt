@@ -275,6 +275,75 @@ internal object AdRecoveryPolicy {
     }
 }
 
+/** Fallback playback target used when claiming or resuming a cold-launch session on native audio. */
+internal data class RestoredTrackTarget(
+    val contextUri: String?,
+    val trackUri: String?,
+    val index: Int? = null,
+    val order: List<String>? = null,
+    val shuffle: Boolean? = null,
+    val positionMs: Long? = null,
+)
+
+/** Pure selection rules for claiming an inactive Connect session or starting a restored track natively. */
+internal object ColdResumePolicy {
+    private fun cleanUri(uri: String?): String? =
+        uri?.takeIf { it.isNotBlank() && !it.startsWith("spotify:ad:") }
+
+    fun shouldClaimCluster(playsElsewhere: Boolean, cluster: Cluster?, selfDeviceId: String): Boolean {
+        val active = cluster?.activeDeviceId
+        val hasSession = cleanUri(cluster?.trackUri) != null || cleanUri(cluster?.contextUri) != null
+        return playsElsewhere || (active != null && active != selfDeviceId) || (active == null && hasSession)
+    }
+
+    fun pickColdResumeTarget(
+        cluster: Cluster?,
+        lastLocalPlay: AdRecoveryTarget?,
+        restoredTarget: RestoredTrackTarget?,
+    ): RestoredTrackTarget? {
+        val clusterTrack = cleanUri(cluster?.trackUri)
+        val clusterCtx = cleanUri(cluster?.contextUri)
+        if (clusterTrack != null || clusterCtx != null) {
+            val ctx = clusterCtx ?: clusterTrack ?: return null
+            val trk = clusterTrack?.takeIf { it != ctx }
+            val matchingPlay = lastLocalPlay?.takeIf { it.contextUri == ctx }
+            return RestoredTrackTarget(
+                contextUri = ctx,
+                trackUri = trk,
+                index = matchingPlay?.takeIf { it.trackUri == trk }?.index,
+                order = matchingPlay?.order,
+                shuffle = matchingPlay?.shuffle,
+                positionMs = cluster?.positionMs?.takeIf { it > 0L },
+            )
+        }
+        val localCtx = cleanUri(lastLocalPlay?.contextUri)
+        val localTrack = cleanUri(lastLocalPlay?.trackUri)
+        if (localCtx != null || localTrack != null) {
+            val ctx = localCtx ?: localTrack ?: return null
+            val trk = localTrack?.takeIf { it != ctx }
+            return RestoredTrackTarget(
+                contextUri = ctx,
+                trackUri = trk,
+                index = lastLocalPlay?.index,
+                order = lastLocalPlay?.order,
+                shuffle = lastLocalPlay?.shuffle,
+            )
+        }
+        val appCtx = cleanUri(restoredTarget?.contextUri)
+        val appTrack = cleanUri(restoredTarget?.trackUri)
+        if (appCtx != null || appTrack != null) {
+            val ctx = appCtx ?: appTrack ?: return null
+            val trk = appTrack?.takeIf { it != ctx }
+            return RestoredTrackTarget(
+                contextUri = ctx,
+                trackUri = trk,
+                positionMs = restoredTarget?.positionMs?.takeIf { it > 0L },
+            )
+        }
+        return null
+    }
+}
+
 object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.MirrorEngine {
     private const val PREFS = "native_audio"
 
@@ -287,6 +356,8 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
     @Volatile private var setAsideAtMs = 0L
     /** App-level provider of the next non-ad context/track when bypassing a native/WebView ad break. */
     @Volatile internal var adRecoveryTarget: ((NativeEngine.AdRecoveryHint?) -> AdRecoveryTarget?)? = null
+    /** App-level provider of the restored cold-launch track/context/position before any engine state exists. */
+    @Volatile internal var restoredTrackTarget: (() -> RestoredTrackTarget?)? = null
     /** App-level provider of the track URI the user most recently pressed Next away from. */
     @Volatile internal var lastSkippedFromTrack: (() -> String?)? = null
     /** App-level callback invoked when a standalone track context finishes with no further state-machine transition. */
@@ -520,7 +591,7 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
         val e = readyForCommand()
         foreground()
         val needsPlay = ensureActiveTrack(e, "play")
-        if (needsPlay && e.now.value?.playing == true) return
+        if (needsPlay && e.now.value?.let { it.playing || it.buffering } == true) return
         try {
             e.resume()
         } catch (c: kotlinx.coroutines.CancellationException) {
@@ -710,16 +781,72 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
         }
     }
 
-    /** Claims active Connect playback onto [e] before a resume/skip when [e] has no loaded track; returns true if transferred. */
+    /** Claims active Connect playback onto [e] before a resume/skip when [e] has no loaded track; returns true if transferred/started. */
     private suspend fun ensureActiveTrack(e: NativeEngine, transferMode: String): Boolean {
         if (e.now.value != null && !e.playsElsewhere.value) return false
         var transferred = false
-        val active = e.cluster.value?.activeDeviceId
-        if (e.playsElsewhere.value || (active != null && active != e.deviceId)) {
-            log("claiming active playback onto native engine before command (was ${active ?: "elsewhere"})")
-            e.transfer(transferMode)
+        val cluster = e.cluster.value ?: withTimeoutOrNull(1_500L) { e.cluster.first { it != null } }
+        val active = cluster?.activeDeviceId
+        if (ColdResumePolicy.shouldClaimCluster(e.playsElsewhere.value, cluster, e.deviceId)) {
+            log("claiming active playback onto native engine before command (was ${active ?: "inactive-session"})")
+            runCatching { e.transfer(transferMode) }
+                .onFailure { log("transfer before $transferMode failed: ${it.message}") }
             transferred = true
             withTimeoutOrNull(LOAD_WAIT_MS) { e.now.first { it != null } }
+        }
+        if (e.now.value == null) {
+            val target = ColdResumePolicy.pickColdResumeTarget(
+                cluster = cluster,
+                lastLocalPlay = lastLocalPlay,
+                restoredTarget = restoredTrackTarget?.invoke(),
+            )
+            val ctx = target?.contextUri
+            if (ctx != null) {
+                val trk = target.trackUri
+                val cleanOrder = target.order?.takeIf { it.isNotEmpty() }
+                val effectiveShuffle = if (cleanOrder != null) false else target.shuffle
+                val resolvedIndex = if (cleanOrder != null && trk != null) {
+                    cleanOrder.indexOf(trk).takeIf { it >= 0 }
+                } else {
+                    target.index
+                }
+                log("starting restored track on native engine before $transferMode ($ctx / ${trk ?: "context"})")
+                if (lastLocalPlay == null) {
+                    lastLocalPlay = AdRecoveryTarget(
+                        contextUri = ctx,
+                        trackUri = trk ?: ctx.takeIf { it.startsWith("spotify:track:") },
+                        index = resolvedIndex,
+                        order = cleanOrder,
+                        shuffle = effectiveShuffle,
+                    )
+                }
+                commandAtMs = System.currentTimeMillis()
+                val since = e.clockMs()
+                try {
+                    if (trk != null) {
+                        e.play(ctx, trk, resolvedIndex, order = cleanOrder, shuffle = effectiveShuffle)
+                    } else {
+                        e.play(ctx, order = cleanOrder, shuffle = effectiveShuffle)
+                    }
+                    val targetPos = target.positionMs?.takeIf { it > 0L && transferMode == "play" }
+                    val loaded = e.awaitLoaded(
+                        trk ?: ctx.takeIf { it.startsWith("spotify:track:") },
+                        since,
+                        LOAD_WAIT_MS,
+                    )
+                    if (loaded && targetPos != null) {
+                        runCatching { e.seekTo(targetPos) }
+                    }
+                    if (e.now.value == null) {
+                        withTimeoutOrNull(LOAD_WAIT_MS) { e.now.first { it != null } }
+                    }
+                    transferred = true
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
+                    log("starting restored track before $transferMode failed: ${t.message}")
+                }
+            }
         }
         check(e.now.value != null) { "no active track on native engine" }
         return transferred

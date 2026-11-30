@@ -1,9 +1,9 @@
 {
-  "version": "1.0.241",
-  "versionCode": 241,
+  "version": "1.0.243",
+  "versionCode": 243,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.241-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.241-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.241-Universal.apk",
-  "notes": "- Smooth Volume Bar: Made the volume slider respond smoothly on direct touch and drag like the time bar, with a non-bouncy spring follower and echo suppression against delayed Android system volume broadcasts\n- Press-and-Hold Seek Bar Protection: The song progress bar in the Immersive, Classic, and Lyrics players now requires a 220ms press-and-hold (with haptic confirmation) before scrubbing moves, preventing accidental taps or brushes from skipping playback"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.243-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.243-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.243-Universal.apk",
+  "notes": "- Unified Smooth Hold & Swipe Volume + Play Bars: Both the volume bar and play/seek bar ignore bare accidental taps while moving smoothly via either 120ms press-and-hold (zero-deadzone drag) or horizontal swipe, with non-stepped volume scaling pushed to Android AudioManager on Dispatchers.IO\n- Fixed Cold-Launch Playback Fallback & Repeat-1 Loop Stop: Cold-launch Play now claims an inactive (active=none) Connect session or starts the restored track directly on NativeEngine instead of falling back to the Spotify WebView, and WebView Repeat-1 fallback skips crossfade and auto-resumes if Spotify pauses at 0:00 on a loop"
 }

@@ -384,7 +384,7 @@ class ImmersiveVolumeAndLandscapeTest {
     }
 
     @Test
-    fun holdToScrubSliderIgnoresTapAndQuickSwipeUntilHeldPastDelay() {
+    fun playBarSwipeOnlyIgnoresTapAndMovesSmoothlyOnHoldOrSwipe() {
         var progress by mutableFloatStateOf(0.20f)
         val grabs = mutableListOf<Boolean>()
         var changes = 0
@@ -399,7 +399,7 @@ class ImmersiveVolumeAndLandscapeTest {
                         changes++
                     },
                     onValueChangeFinished = { finishes++ },
-                    holdToScrub = true,
+                    swipeOnly = true,
                     variableScrubSpeed = true,
                     onGrabChanged = { grabs.add(it) },
                     modifier = Modifier.testTag("scrub"),
@@ -416,38 +416,41 @@ class ImmersiveVolumeAndLandscapeTest {
         assertEquals(0, finishes)
         assertTrue(grabs.isEmpty())
 
-        // Quick horizontal swipe past touchSlop before hold threshold must NOT seek.
+        // Quick horizontal swipe WITHOUT waiting 120ms moves smoothly by relative delta from 0.20f.
         node.performTouchInput {
             down(Offset(width * 0.25f, centerY))
-            moveBy(Offset(width * 0.45f, 0f))
+            moveBy(Offset(width * 0.25f, 0f))
             up()
         }
         rule.waitForIdle()
-        assertEquals(0.20f, progress, 0.001f)
-        assertEquals(0, changes)
-        assertEquals(0, finishes)
+        assertTrue("Swipe should advance progress smoothly without snapping to finger X: $progress", progress > 0.35f && progress < 0.48f)
+        assertEquals(1, finishes)
+        assertEquals(listOf(true, false), grabs)
 
-        // Pressing and holding >= 220ms unlocks scrubbing, seeks smoothly, and commits on release.
-        node.performTouchInput { down(Offset(width * 0.40f, centerY)) }
-        rule.mainClock.advanceTimeBy(250)
+        // Pressing and holding >= 120ms latches grab without jumping until finger moves.
+        grabs.clear()
+        val beforeHold = progress
+        node.performTouchInput { down(Offset(width * 0.15f, centerY)) }
+        rule.mainClock.advanceTimeBy(180)
         rule.waitForIdle()
         assertEquals(listOf(true), grabs)
-        assertEquals(0.40f, progress, 0.03f)
+        assertEquals(beforeHold, progress, 0.001f)
 
         node.performTouchInput {
-            moveBy(Offset(width * 0.30f, 0f))
+            moveBy(Offset(width * 0.20f, 0f))
             up()
         }
         rule.waitForIdle()
         assertEquals(listOf(true, false), grabs)
-        assertEquals(0.70f, progress, 0.04f)
-        assertEquals(1, finishes)
+        assertEquals(beforeHold + 0.20f, progress, 0.03f)
+        assertEquals(2, finishes)
     }
 
     @Test
-    fun smoothVolumeRowRespondsDirectlyToTouchAndDrag() {
+    fun volumeRowIgnoresTapAndSwipesSmoothlyWithoutEchoSnapBack() {
         val ctx = ApplicationProvider.getApplicationContext<Application>()
         val audio = ctx.getSystemService(AudioManager::class.java)!!
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val volume = PlayerVolume(audio, scope)
         try {
@@ -461,17 +464,32 @@ class ImmersiveVolumeAndLandscapeTest {
                 }
             }
 
-            // Touching near 60% inside VolumeRow moves volume immediately without a swipe deadzone.
-            rule.onNodeWithTag("volWrap").performTouchInput {
-                down(Offset(width * 0.30f, centerY))
+            val startLevel = volume.level.value
+            val wrap = rule.onNodeWithTag("volWrap")
+
+            // Bare tap on VolumeRow must NOT jump volume.
+            wrap.performTouchInput { click(Offset(width * 0.85f, centerY)) }
+            rule.waitForIdle()
+            assertEquals(startLevel, volume.level.value, 0.001f)
+
+            // Hold >= 120ms + smooth swipe updates volume monotonically without stepping back.
+            wrap.performTouchInput { down(Offset(width * 0.20f, centerY)) }
+            rule.mainClock.advanceTimeBy(180)
+            rule.waitForIdle()
+            wrap.performTouchInput {
                 moveBy(Offset(width * 0.30f, 0f))
+                up()
             }
             rule.waitForIdle()
-            assertTrue("Volume should follow touch smoothly: ${volume.dragFraction}", volume.dragging && volume.dragFraction > 0.45f)
-
-            rule.onNodeWithTag("volWrap").performTouchInput { up() }
-            rule.waitForIdle()
             assertFalse(volume.dragging)
+            val afterDrag = volume.level.value
+            assertTrue("Volume should increase smoothly on hold+swipe: $startLevel -> $afterDrag", afterDrag > startLevel + 0.15f)
+
+            // System broadcast echoing the same quantized step must NOT overwrite the smooth bar position.
+            val quantizedEcho = kotlin.math.round(afterDrag * max).toFloat() / max
+            volume.onSystemVolumeChanged(quantizedEcho)
+            rule.waitForIdle()
+            assertEquals(afterDrag, volume.level.value, 0.0001f)
         } finally {
             scope.cancel()
         }

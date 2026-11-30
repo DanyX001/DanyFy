@@ -283,6 +283,7 @@ object SongPlayer {
         AccountSync.attach()
         NativeAudio.attach()
         NativeAudio.adRecoveryTarget = { hint -> nextAdRecoveryTarget(hint) }
+        NativeAudio.restoredTrackTarget = { restoredNativeTarget() }
         NativeAudio.lastSkippedFromTrack = { recentSkippedFromUri() }
         NativeAudio.onContextEnded = { last -> onNativeContextEnded(last) }
         NativeAudio.onRepeatOnceConsumed = {
@@ -599,6 +600,32 @@ object SongPlayer {
             .putLong("duration", durationMs).putLong("position", getCurrentPosition())
             .putBoolean("liked", liked)
             .apply()
+    }
+
+    /** Returns the restored cold-launch track/context/position so [NativeAudio] can play it directly before WebView state arrives. */
+    private fun restoredNativeTarget(): RestoredTrackTarget? {
+        if (restoredLocal || LocalPlayer.active.value) return null
+        val np = _nowPlaying.value
+        val curUri = np.uri.takeIf { it.isNotBlank() && !it.startsWith("spotify:ad:") }
+        val curCtx = np.contextUri.takeIf { it.isNotBlank() && !it.startsWith("spotify:ad:") }
+        if (curUri != null || curCtx != null) {
+            return RestoredTrackTarget(
+                contextUri = curCtx ?: curUri,
+                trackUri = curUri?.takeIf { it != (curCtx ?: curUri) },
+                positionMs = getCurrentPosition().takeIf { it > 0L },
+            )
+        }
+        val p = lastTrackPrefs()
+        if (p.getString("source", null) == com.music.spotui.data.preferences.LastSession.SOURCE_LOCAL) return null
+        val savedUri = p.getString("uri", "").orEmpty().takeIf { it.isNotBlank() && !it.startsWith("spotify:ad:") }
+        val savedCtx = p.getString("contextUri", "").orEmpty().takeIf { it.isNotBlank() && !it.startsWith("spotify:ad:") }
+        if (savedUri == null && savedCtx == null) return null
+        val savedPos = p.getLong("position", 0L).takeIf { it > 0L }
+        return RestoredTrackTarget(
+            contextUri = savedCtx ?: savedUri,
+            trackUri = savedUri?.takeIf { it != (savedCtx ?: savedUri) },
+            positionMs = savedPos,
+        )
     }
 
     /**

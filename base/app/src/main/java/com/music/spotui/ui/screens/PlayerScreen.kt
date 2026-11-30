@@ -1202,7 +1202,7 @@ private fun ElapsedLabel(playing: Boolean, override: Long?, position: () -> Long
     Text(text = format(override ?: now), color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, lineHeight = 14.sp)
 }
 
-/** Thin Spotify-style seek bar: 2dp track, small white thumb, press and hold to scrub. */
+/** Thin Spotify-style seek bar: 2dp track, small white thumb; press-and-hold or horizontal swipe to scrub smoothly. */
 @Composable
 fun SpotifySeekBar(
     fraction: () -> Float,
@@ -1213,6 +1213,7 @@ fun SpotifySeekBar(
     var widthPx by remember { mutableStateOf(1f) }
     var scrubbing by remember { mutableStateOf(false) }
     val gestureScope = androidx.compose.runtime.rememberCoroutineScope()
+    val currentFraction by androidx.compose.runtime.rememberUpdatedState(fraction)
     val currentDrag by androidx.compose.runtime.rememberUpdatedState(onDrag)
     val currentRelease by androidx.compose.runtime.rememberUpdatedState(onRelease)
     val thumbRadius by androidx.compose.animation.core.animateDpAsState(
@@ -1252,14 +1253,18 @@ fun SpotifySeekBar(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var gestureAlive = true
                     var engaged = false
+                    var moved = false
+                    var anchorX = down.position.x
+                    var anchorValue = currentFraction().coerceIn(0f, 1f)
                     var lastX = down.position.x
                     val holdJob: kotlinx.coroutines.Job = gestureScope.launch {
-                        delay(220L)
+                        delay(120L)
                         if (!gestureAlive || engaged) return@launch
                         engaged = true
                         scrubbing = true
+                        anchorX = lastX
+                        anchorValue = currentFraction().coerceIn(0f, 1f)
                         com.music.spotui.di.Haptics.tick()
-                        currentDrag((lastX / widthPx).coerceIn(0f, 1f))
                     }
                     try {
                         while (true) {
@@ -1267,19 +1272,43 @@ fun SpotifySeekBar(
                             val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
                             lastX = pointer.position.x
                             if (!pointer.pressed) {
-                                if (engaged) pointer.consume()
+                                if (engaged && moved) pointer.consume()
                                 break
                             }
                             if (!engaged) {
                                 val dx = pointer.position.x - down.position.x
                                 val dy = pointer.position.y - down.position.y
-                                val slop = viewConfiguration.touchSlop
-                                if (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop) {
+                                val slop = viewConfiguration.touchSlop * 0.55f
+                                if (kotlin.math.abs(dy) > viewConfiguration.touchSlop && kotlin.math.abs(dy) > kotlin.math.abs(dx)) {
                                     holdJob.cancel()
                                     break
                                 }
+                                if (kotlin.math.abs(dx) >= slop && kotlin.math.abs(dx) >= kotlin.math.abs(dy)) {
+                                    holdJob.cancel()
+                                    engaged = true
+                                    scrubbing = true
+                                    moved = true
+                                    anchorX = down.position.x + kotlin.math.sign(dx) * slop
+                                    anchorValue = currentFraction().coerceIn(0f, 1f)
+                                    com.music.spotui.di.Haptics.tick()
+                                    val raw = anchorValue + (pointer.position.x - anchorX) / widthPx
+                                    val clamped = raw.coerceIn(0f, 1f)
+                                    if (raw <= 0f || raw >= 1f) {
+                                        anchorValue = clamped
+                                        anchorX = pointer.position.x
+                                    }
+                                    currentDrag(clamped)
+                                    pointer.consume()
+                                }
                             } else if (pointer.positionChanged()) {
-                                currentDrag((pointer.position.x / widthPx).coerceIn(0f, 1f))
+                                moved = true
+                                val raw = anchorValue + (pointer.position.x - anchorX) / widthPx
+                                val clamped = raw.coerceIn(0f, 1f)
+                                if (raw <= 0f || raw >= 1f) {
+                                    anchorValue = clamped
+                                    anchorX = pointer.position.x
+                                }
+                                currentDrag(clamped)
                                 pointer.consume()
                             }
                         }
@@ -1287,7 +1316,7 @@ fun SpotifySeekBar(
                         gestureAlive = false
                         holdJob.cancel()
                         scrubbing = false
-                        if (engaged) currentRelease()
+                        if (moved) currentRelease()
                     }
                 }
             }

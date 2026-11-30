@@ -910,13 +910,18 @@ private fun LyricsSeekBar(progress: () -> Float, color: Color, onSeek: (Float) -
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var gestureAlive = true
                     var engaged = false
+                    var moved = false
+                    var anchorX = down.position.x
+                    var anchorValue = currentProgress().coerceIn(0f, 1f)
                     var lastX = down.position.x
                     val holdJob: kotlinx.coroutines.Job = gestureScope.launch {
-                        kotlinx.coroutines.delay(220L)
+                        kotlinx.coroutines.delay(120L)
                         if (!gestureAlive || engaged) return@launch
                         engaged = true
                         dragging = true
-                        dragValue = (lastX / widthPx).coerceIn(0f, 1f)
+                        anchorX = lastX
+                        anchorValue = currentProgress().coerceIn(0f, 1f)
+                        dragValue = anchorValue
                         com.music.spotui.di.Haptics.tick()
                     }
                     try {
@@ -925,19 +930,43 @@ private fun LyricsSeekBar(progress: () -> Float, color: Color, onSeek: (Float) -
                             val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
                             lastX = pointer.position.x
                             if (!pointer.pressed) {
-                                if (engaged) pointer.consume()
+                                if (engaged && moved) pointer.consume()
                                 break
                             }
                             if (!engaged) {
                                 val dx = pointer.position.x - down.position.x
                                 val dy = pointer.position.y - down.position.y
-                                val slop = viewConfiguration.touchSlop
-                                if (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop) {
+                                val slop = viewConfiguration.touchSlop * 0.55f
+                                if (kotlin.math.abs(dy) > viewConfiguration.touchSlop && kotlin.math.abs(dy) > kotlin.math.abs(dx)) {
                                     holdJob.cancel()
                                     break
                                 }
+                                if (kotlin.math.abs(dx) >= slop && kotlin.math.abs(dx) >= kotlin.math.abs(dy)) {
+                                    holdJob.cancel()
+                                    engaged = true
+                                    dragging = true
+                                    moved = true
+                                    anchorX = down.position.x + kotlin.math.sign(dx) * slop
+                                    anchorValue = currentProgress().coerceIn(0f, 1f)
+                                    val raw = anchorValue + (pointer.position.x - anchorX) / widthPx
+                                    val clamped = raw.coerceIn(0f, 1f)
+                                    if (raw <= 0f || raw >= 1f) {
+                                        anchorValue = clamped
+                                        anchorX = pointer.position.x
+                                    }
+                                    dragValue = clamped
+                                    com.music.spotui.di.Haptics.tick()
+                                    pointer.consume()
+                                }
                             } else if (pointer.positionChanged()) {
-                                dragValue = (pointer.position.x / widthPx).coerceIn(0f, 1f)
+                                moved = true
+                                val raw = anchorValue + (pointer.position.x - anchorX) / widthPx
+                                val clamped = raw.coerceIn(0f, 1f)
+                                if (raw <= 0f || raw >= 1f) {
+                                    anchorValue = clamped
+                                    anchorX = pointer.position.x
+                                }
+                                dragValue = clamped
                                 pointer.consume()
                             }
                         }
@@ -946,7 +975,7 @@ private fun LyricsSeekBar(progress: () -> Float, color: Color, onSeek: (Float) -
                         holdJob.cancel()
                         val finalValue = dragValue
                         dragging = false
-                        if (engaged) currentSeek(finalValue)
+                        if (moved) currentSeek(finalValue)
                     }
                 }
             },

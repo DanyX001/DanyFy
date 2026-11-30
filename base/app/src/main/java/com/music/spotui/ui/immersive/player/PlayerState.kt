@@ -27,9 +27,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -114,6 +118,7 @@ internal fun rememberPlayerScrub(trackKey: Any, position: () -> Long, durationMs
 internal class PlayerVolume(
     private val audio: AudioManager,
     private val scope: CoroutineScope,
+    private val volumeDispatcher: CoroutineDispatcher? = null,
 ) {
     private val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
 
@@ -124,7 +129,17 @@ internal class PlayerVolume(
     var dragging by mutableStateOf(false)
         private set
     private var lastSentStep = Int.MIN_VALUE
+    @Volatile private var lastAppliedHardwareStep = (level.value * max).roundToInt().coerceIn(0, max)
     @Volatile private var lastLocalChangeAtMs = 0L
+    private val hardwareSteps = Channel<Int>(Channel.CONFLATED)
+
+    init {
+        scope.launch(volumeDispatcher ?: EmptyCoroutineContext) {
+            for (step in hardwareSteps) {
+                runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0) }
+            }
+        }
+    }
 
     private val remote: Boolean get() = com.music.spotui.di.SongPlayer.isRemoteVolumeActive()
 
@@ -132,9 +147,21 @@ internal class PlayerVolume(
         if (remote) com.music.spotui.di.SongPlayer.remoteVolume / 100f
         else audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
 
-    fun shouldIgnoreSystemEcho(reportedLevel: Float): Boolean =
-        android.os.SystemClock.elapsedRealtime() - lastLocalChangeAtMs < 450L &&
-            abs(reportedLevel - dragFraction) <= (1.5f / max)
+    fun onSystemVolumeChanged(reportedLevel: Float) {
+        if (dragging || remote) return
+        val clamped = reportedLevel.coerceIn(0f, 1f)
+        val reportedStep = (clamped * max).roundToInt().coerceIn(0, max)
+        val recentLocal = android.os.SystemClock.elapsedRealtime() - lastLocalChangeAtMs < 800L
+        if (reportedStep == lastAppliedHardwareStep && (recentLocal || abs(clamped - level.value) <= (1f / max))) {
+            return
+        }
+        lastAppliedHardwareStep = reportedStep
+        scope.launch {
+            if (!dragging) {
+                level.animateTo(clamped, tween(durationMillis = 220, easing = FastOutSlowInEasing))
+            }
+        }
+    }
 
     fun drag(to: Float) {
         val clamped = to.coerceIn(0f, 1f)
@@ -143,8 +170,7 @@ internal class PlayerVolume(
             dragging = true
             lastSentStep = Int.MIN_VALUE
         }
-        // Store live drag position in a plain snapshot float so pointer moves never allocate
-        // per-pixel Animatable coroutines or send duplicate Binder/remote volume updates.
+        // Store live drag position in a plain snapshot float and dispatch AudioManager IPC off the UI thread.
         dragFraction = clamped
         if (remote) {
             val v = (clamped * 100).roundToInt().coerceIn(0, 100)
@@ -158,7 +184,8 @@ internal class PlayerVolume(
             val step = (clamped * max).roundToInt().coerceIn(0, max)
             if (step != lastSentStep) {
                 lastSentStep = step
-                audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0)
+                lastAppliedHardwareStep = step
+                hardwareSteps.trySend(step)
             }
         }
     }
@@ -179,13 +206,14 @@ internal fun rememberPlayerVolume(): PlayerVolume {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val volume = remember(context) {
-        PlayerVolume(context.getSystemService(Context.AUDIO_SERVICE) as AudioManager, scope)
+        PlayerVolume(context.getSystemService(Context.AUDIO_SERVICE) as AudioManager, scope, Dispatchers.IO)
     }
-    var system by remember { mutableFloatStateOf(volume.read()) }
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
-                if (intent?.getIntExtra(EXTRA_STREAM_TYPE, -1) == AudioManager.STREAM_MUSIC) system = volume.read()
+                if (intent?.getIntExtra(EXTRA_STREAM_TYPE, -1) == AudioManager.STREAM_MUSIC) {
+                    volume.onSystemVolumeChanged(volume.read())
+                }
             }
         }
         androidx.core.content.ContextCompat.registerReceiver(context, receiver, IntentFilter(VOLUME_CHANGED_ACTION), androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
@@ -194,9 +222,9 @@ internal fun rememberPlayerVolume(): PlayerVolume {
     // Read here so the bar follows a Connect/Cast device appearing and its reported volume.
     val remote = com.music.spotui.di.SongPlayer.isRemoteVolumeActive()
     val remoteLevel = com.music.spotui.di.SongPlayer.remoteVolume
-    // Glide to the level the system (or the device) reports, but never fight the finger or snap back to quantized echoes.
-    LaunchedEffect(system, remote, remoteLevel) {
-        if (!volume.dragging && (remote || !volume.shouldIgnoreSystemEcho(system))) {
+    // Glide to the remote Connect/Cast device volume without recomposing on local volume drags.
+    LaunchedEffect(remote, remoteLevel) {
+        if (remote && !volume.dragging) {
             volume.level.animateTo(volume.read(), tween(durationMillis = 220, easing = FastOutSlowInEasing))
         }
     }

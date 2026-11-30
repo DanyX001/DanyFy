@@ -1604,6 +1604,39 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
         }
         if (s?.item != null) lastSong = s
         else if (lastTrackState?.item != null) lastSongUntil = clock()
+        // Under Repeat-1, Spotify's WebView can pause itself at 0:00 on the loop boundary (either directly
+        // from playing or right after a brief buffering tick). When nobody paused, resume once settled.
+        val nowMs = clock()
+        val loopUri = s?.item?.uri
+        val repeatOneActive = wantedRepeat == Repeat.TRACK || s?.repeat == Repeat.TRACK
+        val atRepeatOneLoop = repeatOneActive && s != null && loopUri != null && s.item?.kind != ItemKind.AD &&
+            repeatBefore != null && !repeatBefore.isPaused &&
+            RepeatRules.atLoop(Repeat.TRACK, repeatBefore, s, nowMs)
+        if (atRepeatOneLoop) {
+            repeatLoopAtMs = nowMs
+            repeatLoopUri = loopUri
+        } else if (s != null && loopUri != null && (!s.isPaused && !s.isBuffering && s.positionMs > 2_000L || loopUri != repeatLoopUri)) {
+            repeatLoopUri = null
+            repeatLoopAtMs = 0L
+        }
+        val pausedAtRepeatOneLoop = repeatOneActive && s != null && loopUri != null && s.isPaused && !pausedByUser &&
+            !adJustEnded && s.item?.kind != ItemKind.AD &&
+            (atRepeatOneLoop || (repeatLoopUri == loopUri && nowMs - repeatLoopAtMs in 0..REPEAT_LOOP_PAUSE_WINDOW_MS))
+        if (pausedAtRepeatOneLoop) {
+            repeatLoopUri = null
+            repeatLoopAtMs = 0L
+            val playedAt = lastPlay?.third
+            scope.launch {
+                delay(REPEAT_LOOP_RESUME_SETTLE_MS)
+                val now = _state.value
+                if (now != null && now.item?.uri == loopUri && now.isPaused && !pausedByUser && !_adPlaying.value &&
+                    liveIntent() == null && lastPlay?.third == playedAt &&
+                    !remoteActive && !remoteControlled(outside()) && !engineHolds() && !mirrored && !licenceRefusedHold) {
+                    bridge.logger?.invoke("paused at repeat-one loop, nobody paused: ${now.item?.name} resumed")
+                    runCatching { resumePage() }
+                }
+            }
+        }
         // Another song: the stall was the last one's (the watcher judges this one on its next tick).
         if (s?.item?.uri != lastTrackState?.item?.uri) _stalled.value = false
         noteTrackChange(lastTrackState, s, adJustEnded)
@@ -1859,6 +1892,7 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
         val secs = crossfadeSeconds
         // Off, or nothing to fade out of: an armed ramp is lifted (never left down).
         if (secs <= 0 || s == null || s.isPaused || _adPlaying.value) { endCrossfade(restore = true); return }
+        if (s.repeat == Repeat.TRACK || wantedRepeat == Repeat.TRACK) { endCrossfade(restore = true); return }
         val item = s.item ?: return
         if (item.kind == ItemKind.AD || item.durationMs <= 0) return
         // Another device is playing: this phone's element is not where the sound is, and a ramp
@@ -2132,6 +2166,8 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
     override suspend fun pauseSlowly(fadeMs: Long) = pauseOver(fadeMs)
 
     private suspend fun pauseOver(fadeMs: Long) {
+        repeatLoopUri = null
+        repeatLoopAtMs = 0L
         outside()?.takeIf { it.holdsPlayback }?.let { a ->
             pausedByUser = true
             if (tryOutside("pause") { a.pause() }) return
@@ -2435,6 +2471,9 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
     @Volatile private var repeatRestoreUntil = 0L
     /** Until when the page has not answered our last set of [wantedRepeat] yet. */
     @Volatile private var repeatHeldUntil = 0L
+    /** Timestamp and track URI of the latest Repeat-1 loop boundary so delayed loop pauses can still auto-resume. */
+    @Volatile private var repeatLoopAtMs = 0L
+    @Volatile private var repeatLoopUri: String? = null
 
     /**
      * Reported: the repeat button forgets what it was, and repeat one loops a song two or three
@@ -2799,6 +2838,10 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
         /** After this the user has moved on: a pick is no longer replayed after its ad. */
         /** After an ad break, a pause nobody asked for is undone once the page's state has settled this long. */
         const val AD_END_SETTLE_MS = 1_200L
+        /** Window after a Repeat-1 loop transition where an unexpected WebView pause counts as a loop pause. */
+        const val REPEAT_LOOP_PAUSE_WINDOW_MS = 6_000L
+        /** Delay before resuming a WebView track that paused itself at a Repeat-1 loop boundary. */
+        const val REPEAT_LOOP_RESUME_SETTLE_MS = 1_200L
         const val PICK_REPLAY_MS = 120_000L
         /** How long a resume waits for a page that went silent while paused before loading it again. */
         const val RESUME_PING_MS = 1_500L

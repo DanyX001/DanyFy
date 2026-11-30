@@ -59,8 +59,15 @@ class RepeatOneTest {
     private fun track(name: String, ms: Long = 200_000, provider: String? = null) =
         """{"kind":"track","uri":"spotify:track:$name","uid":"u$name","name":"$name","durationMs":$ms${provider?.let { ""","provider":"$it"""" }.orEmpty()}}"""
 
-    private fun state(item: String, next: String? = null, repeat: Int = 2, positionMs: Long = 0, buffering: Boolean = false) =
-        """{"type":"state","state":{"track":$item,"contextUri":"spotify:playlist:C","next":${next ?: "null"},"isPaused":false,"isBuffering":$buffering,
+    private fun state(
+        item: String,
+        next: String? = null,
+        repeat: Int = 2,
+        positionMs: Long = 0,
+        buffering: Boolean = false,
+        paused: Boolean = false,
+    ) =
+        """{"type":"state","state":{"track":$item,"contextUri":"spotify:playlist:C","next":${next ?: "null"},"isPaused":$paused,"isBuffering":$buffering,
             |"repeat":$repeat,"positionMs":$positionMs,"timestamp":${time.now()},"restrictions":{}}}""".trimMargin()
 
     private val ad = """{"kind":"ad","uri":"spotify:ad:1","name":"ad","durationMs":30000}"""
@@ -183,5 +190,44 @@ class RepeatOneTest {
         host.post(state(track("A"), repeat = 0, positionMs = 500))
         waitFor("repeat restored across the empty state") { called("player.setRepeat") > sets }
         assertEquals(Repeat.TRACK, player.state.value?.repeat)
+    }
+
+    @Test fun `crossfade does not arm under repeat one`() = time.test {
+        player.crossfadeSeconds = 3
+        readyWithRepeatOne()
+        host.post(state(track("A"), track("B"), positionMs = 198_000))
+        waitFor("element polled", ms = 10_000) { called("media.state") > 0 }
+        delay(2_500)
+        assertEquals(0, called("media.fade"), "no crossfade fade-out under repeat one: ${host.calls.map { it.first }}")
+    }
+
+    @Test fun `unexpected pause at repeat-one loop without user pause resumes playback`() = time.test {
+        readyWithRepeatOne()
+        host.post(state(track("A"), track("B"), positionMs = 199_000, paused = false))
+        waitFor("A near end") { player.state.value?.positionMs == 199_000L }
+        host.post(state(track("A"), track("B"), positionMs = 0, paused = true))
+        waitFor("auto-resumed after loop pause", ms = 4_000) { called("player.resume") > 0 }
+        assertEquals(1, called("player.resume"))
+    }
+
+    @Test fun `unexpected pause after buffering at repeat-one loop resumes, while user pause stays paused`() = time.test {
+        readyWithRepeatOne()
+        host.post(state(track("A"), track("B"), positionMs = 199_000, paused = false))
+        waitFor("A near end") { player.state.value?.positionMs == 199_000L }
+        host.post(state(track("A"), track("B"), positionMs = 0, buffering = true, paused = false))
+        waitFor("buffering loop tick") { player.state.value?.isBuffering == true }
+        delay(600)
+        host.post(state(track("A"), track("B"), positionMs = 0, buffering = false, paused = true))
+        waitFor("auto-resumed after buffering+pause", ms = 4_000) { called("player.resume") > 0 }
+        val resumesAfterLoop = called("player.resume")
+        assertEquals(1, resumesAfterLoop)
+
+        // Explicit user pause at a loop boundary must remain paused.
+        host.post(state(track("A"), track("B"), positionMs = 199_000, paused = false))
+        waitFor("A near end again") { player.state.value?.positionMs == 199_000L }
+        player.pause()
+        host.post(state(track("A"), track("B"), positionMs = 0, paused = true))
+        delay(2_000)
+        assertEquals(resumesAfterLoop, called("player.resume"))
     }
 }
