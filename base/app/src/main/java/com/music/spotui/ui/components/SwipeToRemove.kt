@@ -7,7 +7,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -36,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.myspoti.engine.R
+import com.music.spotui.ui.navigation.detectDirectionalHorizontalDrag
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -74,7 +74,16 @@ fun SwipeToRemove(key: Any, onRemove: () -> Unit, content: @Composable () -> Uni
                 .offset { IntOffset(offset.value.roundToInt(), 0) }
                 .background(com.music.spotui.ui.theme.AppBackground)
                 .pointerInput(key) {
-                    detectHorizontalDragGestures(
+                    detectDirectionalHorizontalDrag(
+                        allowRight = { false },
+                        onDrag = { dx ->
+                            // Leftwards only (right to left).
+                            val next = (offset.value + dx).coerceIn(-(width.coerceAtLeast(threshold)), 0f)
+                            scope.launch { offset.snapTo(next) }
+                            val nowArmed = -next >= threshold
+                            if (nowArmed && !armed) haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                            armed = nowArmed
+                        },
                         onDragEnd = {
                             if (armed) scope.launch {
                                 offset.animateTo(-width.coerceAtLeast(threshold), slideOut)
@@ -86,15 +95,7 @@ fun SwipeToRemove(key: Any, onRemove: () -> Unit, content: @Composable () -> Uni
                             armed = false
                             scope.launch { offset.animateTo(0f, springBack) }
                         },
-                    ) { change, dx ->
-                        change.consume()
-                        // Leftwards only (right to left).
-                        val next = (offset.value + dx).coerceIn(-(width.coerceAtLeast(threshold)), 0f)
-                        scope.launch { offset.snapTo(next) }
-                        val nowArmed = -next >= threshold
-                        if (nowArmed && !armed) haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                        armed = nowArmed
-                    }
+                    )
                 },
         ) { content() }
     }

@@ -3,6 +3,8 @@ package com.music.spotui.ui.immersive.motion
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -92,6 +94,7 @@ object ImmersiveMotion {
 
         fun enter(reduce: Boolean): AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
             val still = reduce || isTabSwitch()
+            PageFade.slidePop = false
             PageFade.enterMs = if (still) FADE_MS else PAGE_MS / 2
             // Tabs cross-fade over FADE_MS; without an enter transition, Compose detaches the outgoing tab immediately (#172).
             if (still) fadeIn(tween(FADE_MS)) else slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset(1, 1))) { it }
@@ -99,21 +102,26 @@ object ImmersiveMotion {
 
         fun exit(reduce: Boolean): AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
             val still = reduce || isTabSwitch()
+            PageFade.slidePop = false
             PageFade.exitMs = if (still) FADE_MS else PAGE_MS
             if (still) ExitTransition.None else slideOutHorizontally(tween(PAGE_MS)) { -it / 3 }
         }
 
         fun popEnter(reduce: Boolean): AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
             val still = reduce || isTabSwitch()
+            PageFade.slidePop = !still
             PageFade.enterMs = if (still) FADE_MS else PAGE_MS
+            val easing = if (com.music.spotui.ui.navigation.SwipeBackState.interactive) LinearEasing else FastOutSlowInEasing
             // Tabs cross-fade over FADE_MS; without an enter transition, Compose detaches the outgoing tab immediately (#172).
-            if (still) fadeIn(tween(FADE_MS)) else slideInHorizontally(tween(PAGE_MS)) { -it / 3 }
+            if (still) fadeIn(tween(FADE_MS)) else slideInHorizontally(tween(PAGE_MS, easing = easing)) { -it / 3 }
         }
 
         fun popExit(reduce: Boolean): AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
             val still = reduce || isTabSwitch()
+            PageFade.slidePop = !still
             PageFade.exitMs = if (still) FADE_MS else PAGE_MS / 2
-            if (still) ExitTransition.None else slideOutHorizontally(tween(PAGE_MS)) { it }
+            val easing = if (com.music.spotui.ui.navigation.SwipeBackState.interactive) LinearEasing else FastOutSlowInEasing
+            if (still) ExitTransition.None else slideOutHorizontally(tween(PAGE_MS, easing = easing)) { it }
         }
     }
 
@@ -124,6 +132,7 @@ object ImmersiveMotion {
     object PageFade {
         @Volatile var enterMs: Int = PAGE_MS / 2
         @Volatile var exitMs: Int = PAGE_MS
+        @Volatile var slidePop: Boolean = false
     }
 }
 

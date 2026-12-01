@@ -43,6 +43,7 @@ fun ImmersiveEqualizerScreen(navController: NavController) {
     val ctx = LocalContext.current
     val pref = EqualizerPref
     var presets by rememberSaveable { mutableStateOf(false) }
+    com.music.spotui.ui.navigation.SwipeBackBlockEffect(enabled = presets)
     if (presets) {
         BackHandler { presets = false }
         ImmersivePage(title = stringResource(R.string.equalizer_preset), onBack = { presets = false }) {

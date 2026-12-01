@@ -1,0 +1,226 @@
+package com.music.spotui.ui.navigation
+
+import android.app.Application
+import androidx.activity.BackEventCompat
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.music.spotui.data.preferences.Look
+import com.music.spotui.di.Graph
+import com.music.spotui.ui.look.LocalLook
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-port-xxhdpi", application = Application::class)
+class SwipeBackTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before
+    fun initGraph() {
+        Graph.init(ApplicationProvider.getApplicationContext())
+        SwipeBackState.endInteractive()
+        while (SwipeBackState.blocked) SwipeBackState.popBlock()
+    }
+
+    @After
+    fun resetState() {
+        SwipeBackState.endInteractive()
+        while (SwipeBackState.blocked) SwipeBackState.popBlock()
+    }
+
+    @Test
+    fun swipeBackMathThresholdsAndAlphasMatchIosCurve() {
+        assertTrue(SwipeBackMath.isHorizontalRightLock(dx = 24f, dy = 4f, touchSlop = 16f))
+        assertFalse(SwipeBackMath.isHorizontalRightLock(dx = 24f, dy = 22f, touchSlop = 16f))
+        assertTrue(SwipeBackMath.isHorizontalLeftLock(dx = -24f, dy = 4f, touchSlop = 16f))
+
+        // Dragged past 35% commits even slowly.
+        assertTrue(SwipeBackMath.shouldCommit(progress = 0.40f, velocityXPx = 0f, density = 3f, cancelled = false))
+        // Quick rightward fling commits even below 35% (once >= 6%).
+        assertTrue(SwipeBackMath.shouldCommit(progress = 0.12f, velocityXPx = 2_400f, density = 3f, cancelled = false))
+        // Short slow drag cancels.
+        assertFalse(SwipeBackMath.shouldCommit(progress = 0.18f, velocityXPx = 120f, density = 3f, cancelled = false))
+        // Leftward flick cancels even past 35%.
+        assertFalse(SwipeBackMath.shouldCommit(progress = 0.42f, velocityXPx = -1_800f, density = 3f, cancelled = false))
+        // Explicit cancellation always cancels.
+        assertFalse(SwipeBackMath.shouldCommit(progress = 0.80f, velocityXPx = 3_000f, density = 3f, cancelled = true))
+
+        assertEquals(SwipeBackMath.MAX_SCRIM_ALPHA, SwipeBackMath.scrimAlphaFor(0f), 0.001f)
+        assertEquals(0f, SwipeBackMath.scrimAlphaFor(1f), 0.001f)
+        assertEquals(SwipeBackMath.MAX_SHADOW_ALPHA, SwipeBackMath.edgeShadowAlphaFor(0f), 0.001f)
+        assertEquals(0f, SwipeBackMath.edgeShadowAlphaFor(1f), 0.001f)
+    }
+
+    private fun registerBackRecorder(): RecordingBackCallback {
+        val cb = RecordingBackCallback()
+        rule.runOnUiThread {
+            rule.activity.onBackPressedDispatcher.addCallback(rule.activity, cb)
+        }
+        return cb
+    }
+
+    private class RecordingBackCallback : OnBackPressedCallback(true) {
+        var started = 0
+        val progresses = mutableListOf<Float>()
+        var handled = 0
+        var cancelled = 0
+
+        override fun handleOnBackStarted(backEvent: BackEventCompat) {
+            started++
+        }
+
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+            progresses += backEvent.progress
+        }
+
+        override fun handleOnBackPressed() {
+            handled++
+        }
+
+        override fun handleOnBackCancelled() {
+            cancelled++
+        }
+    }
+
+    @Test
+    fun swipeRightPastThresholdCommitsBackAndEmitsProgress() {
+        val cb = registerBackRecorder()
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                InteractiveSwipeBackContainer(
+                    enabled = true,
+                    modifier = Modifier.width(360.dp).height(640.dp).testTag("swipe"),
+                ) {
+                    Box(Modifier.fillMaxSize())
+                }
+            }
+        }
+
+        rule.onNodeWithTag("swipe").performTouchInput {
+            swipeRight(startX = width * 0.15f, endX = width * 0.85f, durationMillis = 350)
+        }
+        rule.waitForIdle()
+
+        assertEquals(1, cb.started)
+        assertTrue("expected intermediate progress events", cb.progresses.any { it in 0.05f..0.95f })
+        assertEquals(1, cb.handled)
+        assertEquals(0, cb.cancelled)
+    }
+
+    @Test
+    fun shortSlowSwipeRightCancelsBack() {
+        val cb = registerBackRecorder()
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                InteractiveSwipeBackContainer(
+                    enabled = true,
+                    modifier = Modifier.width(360.dp).height(640.dp).testTag("swipe"),
+                ) {
+                    Box(Modifier.fillMaxSize())
+                }
+            }
+        }
+
+        rule.onNodeWithTag("swipe").performTouchInput {
+            down(Offset(width * 0.15f, centerY))
+            val steps = 8
+            val dist = width * 0.16f
+            repeat(steps) { i ->
+                advanceEventTime(60L)
+                moveTo(Offset(width * 0.15f + dist * (i + 1) / steps, centerY))
+            }
+            advanceEventTime(150L)
+            up()
+        }
+        rule.waitForIdle()
+
+        assertEquals(1, cb.started)
+        assertTrue(cb.progresses.isNotEmpty())
+        assertEquals(0, cb.handled)
+        assertEquals(1, cb.cancelled)
+    }
+
+    @Test
+    fun verticalScrollDoesNotTriggerSwipeBack() {
+        val cb = registerBackRecorder()
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                InteractiveSwipeBackContainer(
+                    enabled = true,
+                    modifier = Modifier.width(360.dp).height(640.dp).testTag("swipe"),
+                ) {
+                    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        Box(Modifier.width(360.dp).height(2000.dp))
+                    }
+                }
+            }
+        }
+
+        rule.onNodeWithTag("swipe").performTouchInput {
+            swipeDown(startY = height * 0.25f, endY = height * 0.75f, durationMillis = 250)
+        }
+        rule.waitForIdle()
+
+        assertEquals(0, cb.started)
+        assertEquals(0, cb.handled)
+    }
+
+    @Test
+    fun horizontalChildGestureWinsOverSwipeBack() {
+        val cb = registerBackRecorder()
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                InteractiveSwipeBackContainer(
+                    enabled = true,
+                    modifier = Modifier.width(360.dp).height(640.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .testTag("slider")
+                            .pointerInput(Unit) {
+                                detectHorizontalDragGestures { change, _ -> change.consume() }
+                            },
+                    )
+                }
+            }
+        }
+
+        rule.onNodeWithTag("slider").performTouchInput {
+            swipeRight(startX = width * 0.15f, endX = width * 0.85f, durationMillis = 300)
+        }
+        rule.waitForIdle()
+
+        assertEquals(0, cb.started)
+        assertEquals(0, cb.handled)
+    }
+}

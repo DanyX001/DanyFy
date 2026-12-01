@@ -3,8 +3,14 @@ package com.music.spotui.ui.immersive.pages
 import com.music.spotui.ui.immersive.sheets.ImmersiveAlertDialog
 import com.music.spotui.data.preferences.TransitionPref.Mode as TransitionMode
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -17,6 +23,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -39,10 +46,17 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import com.music.spotui.ui.navigation.SwipeBackBlockEffect
+import com.music.spotui.ui.navigation.SwipeBackState
+import com.music.spotui.ui.navigation.swipeBackEdgeShadow
+import com.music.spotui.ui.navigation.swipeBackScrim
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
@@ -115,45 +129,91 @@ fun ImmersiveSettingsScreen(navController: NavController) {
     val page = stack.lastOrNull() ?: SettingsPage.Root
     val reduce = rememberReduceMotion()
     var pushing by remember { mutableStateOf(true) }
-    val pop: () -> Unit = { pushing = false; stack.removeAt(stack.lastIndex) }
-    BackHandler(enabled = stack.isNotEmpty(), onBack = pop)
+    val transitionState = remember { SeekableTransitionState(page) }
+    val transition = rememberTransition(transitionState, label = "settingsPages")
+    var inPredictiveBack by remember { mutableStateOf(false) }
+    var predictiveProgress by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(page) {
+        if (!inPredictiveBack && transitionState.currentState != page) {
+            transitionState.animateTo(page)
+        }
+    }
+    PredictiveBackHandler(enabled = stack.isNotEmpty()) { backEvents ->
+        val prevPage = if (stack.size >= 2) stack[stack.size - 2] else SettingsPage.Root
+        pushing = false
+        inPredictiveBack = true
+        predictiveProgress = 0f
+        try {
+            backEvents.collect { ev ->
+                predictiveProgress = ev.progress
+                transitionState.seekTo(ev.progress, prevPage)
+            }
+            inPredictiveBack = false
+            predictiveProgress = 0f
+            if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
+            transitionState.snapTo(prevPage)
+        } catch (c: CancellationException) {
+            inPredictiveBack = false
+            predictiveProgress = 0f
+            transitionState.animateTo(page)
+            throw c
+        }
+    }
+    val pop: () -> Unit = {
+        pushing = false
+        if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
+    }
     val open: (SettingsPage) -> Unit = { pushing = true; stack += it }
     val back: () -> Unit = { if (stack.isNotEmpty()) pop() else navController.popBackStack() }
-    AnimatedContent(
-        targetState = page,
+    transition.AnimatedContent(
         transitionSpec = {
             when {
                 reduce -> fadeIn(tween(com.music.spotui.ui.immersive.motion.ImmersiveMotion.FADE_MS)) togetherWith fadeOut(tween(com.music.spotui.ui.immersive.motion.ImmersiveMotion.FADE_MS))
-                !pushing ->
-                    (slideInHorizontally(tween(com.music.spotui.ui.immersive.motion.ImmersiveMotion.MEDIUM_MS)) { -it / 3 } + fadeIn(tween(com.music.spotui.ui.immersive.motion.ImmersiveMotion.MEDIUM_MS))) togetherWith
-                        (slideOutHorizontally(tween(com.music.spotui.ui.immersive.motion.ImmersiveMotion.MEDIUM_MS)) { it } + fadeOut(tween(160)))
+                !pushing -> {
+                    val easing = if (SwipeBackState.interactive || inPredictiveBack) LinearEasing else FastOutSlowInEasing
+                    ((slideInHorizontally(tween(com.music.spotui.ui.immersive.motion.ImmersiveMotion.MEDIUM_MS, easing = easing)) { -it / 3 }) togetherWith
+                        (slideOutHorizontally(tween(com.music.spotui.ui.immersive.motion.ImmersiveMotion.MEDIUM_MS, easing = easing)) { it }))
+                        .apply { targetContentZIndex = -1f }
+                }
                 else ->
-                    (slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset(1, 1))) { it } + fadeIn(tween(160))) togetherWith
-                        (slideOutHorizontally(tween(com.music.spotui.ui.immersive.motion.ImmersiveMotion.MEDIUM_MS)) { -it / 3 } + fadeOut(tween(com.music.spotui.ui.immersive.motion.ImmersiveMotion.MEDIUM_MS)))
+                    ((slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset(1, 1))) { it } + fadeIn(tween(160))) togetherWith
+                        (slideOutHorizontally(tween(com.music.spotui.ui.immersive.motion.ImmersiveMotion.MEDIUM_MS)) { -it / 3 } + fadeOut(tween(com.music.spotui.ui.immersive.motion.ImmersiveMotion.MEDIUM_MS))))
+                        .apply { targetContentZIndex = 1f }
             }
         },
-        label = "settings pages",
     ) { p ->
-        when (p) {
-            SettingsPage.Root -> SettingsRoot(navController, open, back)
-            SettingsPage.Playback -> PlaybackPage(navController, open, back)
-            SettingsPage.Sources -> SourcesPage(navController, back)
-            SettingsPage.Lyrics -> LyricsPage(open, back)
-            SettingsPage.StreamingWifi -> StreamingPage(cellular = false, back)
-            SettingsPage.StreamingCell -> StreamingPage(cellular = true, back)
-            SettingsPage.Crossfade -> CrossfadePage(back)
-            SettingsPage.Downloads -> DownloadsPage(navController, open, back)
-            SettingsPage.DownloadQuality -> DownloadQualityPage(back)
-            SettingsPage.Storage -> StoragePage(back)
-            SettingsPage.Data -> DataPage(back)
-            SettingsPage.Display -> DisplayPage(open, back)
-            SettingsPage.Look -> LookPage(back)
-            SettingsPage.Rotation -> RotationPage(back)
-            SettingsPage.Language -> LanguagePage(back)
-            SettingsPage.LyricsLanguage -> LyricsLanguagePage(back)
-            SettingsPage.App -> AppPage(navController, back)
-            SettingsPage.Accounts -> AccountsPage(back)
-            SettingsPage.Library -> LibraryPage(navController, back)
+        val popActive = !reduce && !pushing && (SwipeBackState.interactive || inPredictiveBack)
+        val isOutgoing = popActive && this.transition.currentState == EnterExitState.Visible && this.transition.targetState == EnterExitState.PostExit
+        val isIncoming = popActive && this.transition.currentState == EnterExitState.PreEnter && this.transition.targetState == EnterExitState.Visible
+        val popProgress = { if (inPredictiveBack) predictiveProgress else SwipeBackState.activeProgress }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .swipeBackEdgeShadow(active = { isOutgoing }, progress = popProgress)
+                .background(com.music.spotui.ui.immersive.Immersive.Page)
+                .swipeBackScrim(active = { isIncoming }, progress = popProgress),
+        ) {
+            when (p) {
+                SettingsPage.Root -> SettingsRoot(navController, open, back)
+                SettingsPage.Playback -> PlaybackPage(navController, open, back)
+                SettingsPage.Sources -> SourcesPage(navController, back)
+                SettingsPage.Lyrics -> LyricsPage(open, back)
+                SettingsPage.StreamingWifi -> StreamingPage(cellular = false, back)
+                SettingsPage.StreamingCell -> StreamingPage(cellular = true, back)
+                SettingsPage.Crossfade -> CrossfadePage(back)
+                SettingsPage.Downloads -> DownloadsPage(navController, open, back)
+                SettingsPage.DownloadQuality -> DownloadQualityPage(back)
+                SettingsPage.Storage -> StoragePage(back)
+                SettingsPage.Data -> DataPage(back)
+                SettingsPage.Display -> DisplayPage(open, back)
+                SettingsPage.Look -> LookPage(back)
+                SettingsPage.Rotation -> RotationPage(back)
+                SettingsPage.Language -> LanguagePage(back)
+                SettingsPage.LyricsLanguage -> LyricsLanguagePage(back)
+                SettingsPage.App -> AppPage(navController, back)
+                SettingsPage.Accounts -> AccountsPage(back)
+                SettingsPage.Library -> LibraryPage(navController, back)
+            }
         }
     }
 }
@@ -168,6 +228,7 @@ private fun SettingsRoot(navController: NavController, open: (SettingsPage) -> U
     val audioLine = com.music.spotui.ui.screens.sourceLineSummary(app.myspoti.extensions.Action.AUDIO_SOURCE)
     // The search button: a field over the page, the rows of every page it finds, a tap opens one.
     var query by rememberSaveable { mutableStateOf<String?>(null) }
+    SwipeBackBlockEffect(enabled = query != null)
     BackHandler(enabled = query != null) { query = null }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }

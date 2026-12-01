@@ -81,6 +81,7 @@ fun SettingsScreen(navController: NavController) {
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
     // Settings' search: null while closed.
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    com.music.spotui.ui.navigation.SwipeBackBlockEffect(enabled = query != null || sub != null)
     androidx.activity.compose.BackHandler(enabled = query != null) { query = null }
     Column(Modifier.fillMaxSize().background(AppBackground).statusBarsPadding()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(4.dp)) {

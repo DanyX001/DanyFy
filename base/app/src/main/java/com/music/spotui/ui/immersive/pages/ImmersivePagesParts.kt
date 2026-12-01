@@ -15,7 +15,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import com.music.spotui.ui.navigation.detectDirectionalHorizontalDrag
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -178,7 +178,16 @@ internal fun ImmersiveSwipeToRemove(key: Any, onRemove: () -> Unit, content: @Co
                 .offset { IntOffset(offset.value.roundToInt(), 0) }
                 .background(Immersive.Page)
                 .pointerInput(key) {
-                    detectHorizontalDragGestures(
+                    detectDirectionalHorizontalDrag(
+                        allowRight = { false },
+                        onDrag = { dx ->
+                            // Leftwards only (right to left).
+                            val next = (offset.value + dx).coerceIn(-(width.coerceAtLeast(threshold)), 0f)
+                            scope.launch { offset.snapTo(next) }
+                            val nowArmed = -next >= threshold
+                            if (nowArmed && !armed) haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                            armed = nowArmed
+                        },
                         onDragEnd = {
                             if (armed) scope.launch {
                                 offset.animateTo(-width.coerceAtLeast(threshold), if (reduceMotion) snap() else tween(180))
@@ -190,15 +199,7 @@ internal fun ImmersiveSwipeToRemove(key: Any, onRemove: () -> Unit, content: @Co
                             armed = false
                             scope.launch { offset.animateTo(0f, if (reduceMotion) snap() else spring()) }
                         },
-                    ) { change, dx ->
-                        change.consume()
-                        // Leftwards only (right to left).
-                        val next = (offset.value + dx).coerceIn(-(width.coerceAtLeast(threshold)), 0f)
-                        scope.launch { offset.snapTo(next) }
-                        val nowArmed = -next >= threshold
-                        if (nowArmed && !armed) haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                        armed = nowArmed
-                    }
+                    )
                 },
         ) { content() }
     }
