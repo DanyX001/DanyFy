@@ -179,7 +179,7 @@ fun ImmersiveTopBar(
                         Box(
                             modifier = Modifier
                                 .padding(start = Immersive.Gutter)
-                                .floatingStickyDrag(maxOffset = 7.dp, maxStretch = 0.08f)
+                                .floatingStickyDrag(maxOffset = 1.5.dp, maxStretch = 0.065f)
                                 // Taps around the disc count too, out to the screen edge and the bar's height.
                                 .wideClickable(horizontal = Immersive.Gutter, vertical = 12.dp, interactionSource = backSource, onClick = {
                                     com.music.spotui.di.Haptics.light()
@@ -203,7 +203,7 @@ fun ImmersiveTopBar(
                         Row(
                             modifier = Modifier
                                 .padding(end = Immersive.Gutter)
-                                .floatingStickyDrag(maxOffset = 6.dp, maxStretch = 0.06f)
+                                .floatingStickyDrag(maxOffset = 1.5.dp, maxStretch = 0.045f)
                                 .immersiveGlassSurface(CircleShape, hazeState)
                                 // Keep the right edge fixed while a new action opens room to its left.
                                 .animateContentSize(

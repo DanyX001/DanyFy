@@ -112,6 +112,13 @@ internal class GlassPillMotion(
     var deviation by mutableFloatStateOf(0f)
         private set
 
+    /** Additional drag-edge / vertical-pull stretch applied directly to the pill axes. */
+    var stretchX by mutableFloatStateOf(0f)
+        private set
+
+    var stretchY by mutableFloatStateOf(0f)
+        private set
+
     /** How much of the pill still reads as glass, `1` lifted to `0` flat. */
     var glassPresence by mutableFloatStateOf(0f)
         private set
@@ -156,6 +163,10 @@ internal class GlassPillMotion(
     private var handover = 1.0
     private var squash = 0.0
     private val squashModel = PillSquashModel()
+    private var stretchXVal = 0.0
+    private var stretchYVal = 0.0
+    private var stretchXTarget = 0.0
+    private var stretchYTarget = 0.0
 
     private var running = false
 
@@ -193,10 +204,29 @@ internal class GlassPillMotion(
         handover = 1.0
         squash = 0.0
         squashModel.stop()
+        stretchXVal = 0.0; stretchYVal = 0.0
+        stretchXTarget = 0.0; stretchYTarget = 0.0
         travelSign = 0.0
         travelSignEased = 0.0
         publish()
         isFlat = true
+    }
+
+    /** Stretches the pill subtly during edge over-drag or pull. */
+    fun setDragStretch(sx: Float, sy: Float) {
+        if (reduceMotion) return
+        val cx = sx.toDouble().coerceIn(-0.10, 0.10)
+        val cy = sy.toDouble().coerceIn(-0.10, 0.10)
+        stretchXTarget = cx
+        stretchYTarget = cy
+        if (dragging) {
+            stretchXVal = cx
+            stretchYVal = cy
+            stretchX = cx.toFloat()
+            stretchY = cy.toFloat()
+        } else if (cx != 0.0 || cy != 0.0) {
+            start()
+        }
     }
 
     /** A finger has picked the pill up where it stands. */
@@ -231,6 +261,8 @@ internal class GlassPillMotion(
         if (!dragging) return
         val from = dragFollow
         dragging = false
+        stretchXTarget = 0.0
+        stretchYTarget = 0.0
         index = next
         if (reduceMotion) {
             snapTo(next)
@@ -331,11 +363,28 @@ internal class GlassPillMotion(
         handover += (handoverTarget - handover) * (1 - exp(-dt / tau))
         if (abs(handoverTarget - handover) < 0.002) handover = handoverTarget
 
+        // 7) Edge/pull stretch relaxes back to rest once released.
+        if (dragging) {
+            stretchXVal = stretchXTarget
+            stretchYVal = stretchYTarget
+        } else {
+            val sAlpha = 1 - exp(-dt / STRETCH_RETURN_TAU)
+            stretchXVal += (stretchXTarget - stretchXVal) * sAlpha
+            stretchYVal += (stretchYTarget - stretchYVal) * sAlpha
+            if (abs(stretchXTarget - stretchXVal) < 0.001) stretchXVal = stretchXTarget
+            if (abs(stretchYTarget - stretchYVal) < 0.001) stretchYVal = stretchYTarget
+        }
+        val stretchSettled = abs(stretchXVal) < 0.001 && abs(stretchYVal) < 0.001
+
         val settled = !travelActive && !dragging && liftSettled &&
-            abs(squash) < 0.0005 && handover >= 1.0
+            abs(squash) < 0.0005 && handover >= 1.0 && stretchSettled
         if (settled) {
             squashModel.stop()
             squash = 0.0
+            stretchXVal = 0.0
+            stretchYVal = 0.0
+            stretchXTarget = 0.0
+            stretchYTarget = 0.0
             travelSign = 0.0
             travelSignEased = 0.0
         }
@@ -350,6 +399,8 @@ internal class GlassPillMotion(
         liftY = liftYPos.toFloat()
         material = liftPos.coerceIn(0.0, 1.0).toFloat()
         deviation = squash.toFloat()
+        stretchX = stretchXVal.toFloat()
+        stretchY = stretchYVal.toFloat()
         glassPresence = (1 - handover).coerceIn(0.0, 1.0).toFloat()
     }
 
@@ -365,7 +416,7 @@ internal class GlassPillMotion(
     fun liveSize(rest: Size, lifted: Size): Size {
         val w = rest.width + (lifted.width - rest.width) * liftX
         val h = rest.height + (lifted.height - rest.height) * liftY
-        return Size(w * (1 + deviation), h * (1 - deviation))
+        return Size(w * (1f + deviation + stretchX), h * (1f - deviation + stretchY))
     }
 
     private companion object {
@@ -384,6 +435,7 @@ internal class GlassPillMotion(
         const val HANDOVER_START = 0.92
         const val HANDOVER_TAU = 0.09
         const val GLASS_RETURN_TAU = 0.05
+        const val STRETCH_RETURN_TAU = 0.06
         const val FOLLOW_TAU = 0.022
         const val SIGN_TAU = 0.25
 
@@ -544,6 +596,9 @@ internal fun SmoothSelectionPill(
     centerX: () -> Float,
     interactiveLift: Boolean,
     modifier: Modifier = Modifier,
+    extraScaleX: () -> Float = { 1f },
+    extraScaleY: () -> Float = { 1f },
+    extraOffsetY: () -> Float = { 0f },
 ) {
     val shape = remember { RoundedCornerShape(percent = 50) }
     val liftedBody = remember(fillColor) { Color.White.copy(alpha = LIFTED_BODY_ALPHA) }
@@ -559,13 +614,15 @@ internal fun SmoothSelectionPill(
             }
             .graphicsLayer {
                 translationX = centerX() - pillWidthPx / 2f
-                if (interactiveLift) {
-                    scaleX = (1f + motion.liftX * 0.025f + motion.deviation).coerceIn(0.96f, 1.06f)
-                    scaleY = (1f + motion.liftY * 0.03f - motion.deviation).coerceIn(0.95f, 1.06f)
-                } else {
-                    scaleX = 1f
-                    scaleY = 1f
-                }
+                translationY = extraOffsetY()
+                val baseSx = if (interactiveLift) {
+                    (1f + motion.liftX * 0.025f + motion.deviation).coerceIn(0.96f, 1.06f)
+                } else 1f
+                val baseSy = if (interactiveLift) {
+                    (1f + motion.liftY * 0.03f - motion.deviation).coerceIn(0.95f, 1.06f)
+                } else 1f
+                scaleX = (baseSx * (1f + motion.stretchX) * extraScaleX()).coerceIn(0.92f, 1.12f)
+                scaleY = (baseSy * (1f + motion.stretchY) * extraScaleY()).coerceIn(0.92f, 1.12f)
             }
             .drawBehind {
                 val outline = shape.createOutline(size, layoutDirection, this)

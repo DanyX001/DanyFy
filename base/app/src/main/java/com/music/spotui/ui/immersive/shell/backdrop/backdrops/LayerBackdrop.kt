@@ -142,20 +142,22 @@ class LayerBackdrop internal constructor(
      */
     internal fun DrawScope.drawSources(offsetOf: (LayoutCoordinates) -> Offset) {
         var drew = false
-        var holdover: Pair<LayoutCoordinates, GraphicsLayer>? = null
-        val ordered = sources.toList().sortedBy { it.zIndex() }
-        for (s in ordered) {
-            val c = s.coordinates ?: continue
-            val layer = s.layer ?: continue
+        var holdoverC: LayoutCoordinates? = null
+        var holdoverLayer: GraphicsLayer? = null
+
+        fun visitSource(s: Source) {
+            val c = s.coordinates ?: return
+            val layer = s.layer ?: return
             if (layer.isReleased) {
                 app.myspoti.host.android.Logbook.log("glass: backdrop source sampled after release, skipped")
-                continue
+                return
             }
-            if (!c.isAttached || layer.size.width <= 0) continue
+            if (!c.isAttached || layer.size.width <= 0) return
             val a = s.alpha().coerceIn(0f, 1f)
             if (a <= 0f) {
-                holdover = c to layer
-                continue
+                holdoverC = c
+                holdoverLayer = layer
+                return
             }
             drew = true
             val o = offsetOf(c)
@@ -178,9 +180,30 @@ class LayerBackdrop internal constructor(
                 }
             }
         }
-        if (!drew && holdover != null) {
+
+        when (sources.size) {
+            0 -> Unit
+            1 -> visitSource(sources[0])
+            2 -> {
+                val s0 = sources[0]
+                val s1 = sources[1]
+                if (s0.zIndex() <= s1.zIndex()) {
+                    visitSource(s0)
+                    visitSource(s1)
+                } else {
+                    visitSource(s1)
+                    visitSource(s0)
+                }
+            }
+            else -> {
+                val ordered = sources.toList().sortedBy { it.zIndex() }
+                for (i in ordered.indices) visitSource(ordered[i])
+            }
+        }
+        if (!drew && holdoverC != null && holdoverLayer != null) {
             // Draw the last valid frame if all sources are zero-alpha or unrecorded during cross-fade (#172).
-            val (c, layer) = holdover
+            val c = holdoverC!!
+            val layer = holdoverLayer!!
             val o = offsetOf(c)
             val layerSize = androidx.compose.ui.geometry.Size(layer.size.width.toFloat(), layer.size.height.toFloat())
             withTransform({ translate(-o.x, -o.y) }) {

@@ -262,8 +262,11 @@ private class DrawBackdropNode(
 
     private var lastExportCoordinates: LayoutCoordinates? = null
 
+    private var exportNeedsNotify = false
+
     fun syncExportedCoordinates() {
         exportedBackdrop?.layerCoordinates = lastExportCoordinates
+        exportNeedsNotify = exportedBackdrop != null
     }
 
     private val recordBackdropBlock: (DrawScope.() -> Unit) = {
@@ -373,8 +376,11 @@ private class DrawBackdropNode(
                     onDrawFront?.invoke(this)
                 }
             }
-            // Signal readers (e.g. the lifted selection pill) to redraw over the newly recorded bar glass (#172).
-            exportedBackdrop?.moves = (exportedBackdrop?.moves ?: 0) + 1
+            // Signal readers only once on initial export attach; per-frame changes come via page moves.
+            if (exportNeedsNotify) {
+                exportNeedsNotify = false
+                exportedBackdrop?.moves = (exportedBackdrop?.moves ?: 0) + 1
+            }
         }
     }
 

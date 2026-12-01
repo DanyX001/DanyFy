@@ -217,17 +217,17 @@ fun ImmersiveHomeScreen(navController: NavController) {
                     androidx.compose.ui.graphics.vector.ImageVector.vectorResource(R.drawable.ic_friends_big),
                     contentDescription = stringResource(R.string.friends_title),
                     onClick = { navController.navigate(com.music.spotui.ui.navigation.Routes.Friends.route) },
-                    modifier = Modifier.floatingStickyDrag(maxOffset = 5.dp, maxStretch = 0.08f),
+                    modifier = Modifier.floatingStickyDrag(maxOffset = 1.5.dp, maxStretch = 0.065f),
                 )
                 val size = LocalBarControlSize.current
-                WhatsNewBell(size, Modifier.floatingStickyDrag(maxOffset = 5.dp, maxStretch = 0.08f)) {
+                WhatsNewBell(size, Modifier.floatingStickyDrag(maxOffset = 1.5.dp, maxStretch = 0.065f)) {
                     navController.navigate(Routes.WhatsNew.route)
                 }
                 // Tapping the profile disc opens Settings directly; long-press still opens the profile sheet.
                 @OptIn(ExperimentalFoundationApi::class)
                 Box(
                     Modifier
-                        .floatingStickyDrag(maxOffset = 7.dp, maxStretch = 0.08f)
+                        .floatingStickyDrag(maxOffset = 1.5.dp, maxStretch = 0.065f)
                         .height(ImmersiveHeaderContentHeight)
                         .width(size + 20.dp)
                         .combinedClickable(

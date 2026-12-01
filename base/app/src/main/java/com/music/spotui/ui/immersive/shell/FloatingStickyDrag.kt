@@ -5,9 +5,13 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -15,11 +19,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.music.spotui.ui.look.rememberReduceMotion
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
 
-/** Pure math for magnetic rubber-banding and directional jelly stretch on floating elements. */
+/** Pure math for subtle anchored rubber-band shift and directional jelly stretch on floating UI. */
 internal object StickyDragMath {
     fun rubberBand(deltaPx: Float, maxPx: Float): Float {
         if (maxPx <= 0f || deltaPx == 0f) return 0f
@@ -40,48 +45,70 @@ internal object StickyDragMath {
         val sy = (1f + maxStretch * (magY - 0.5f * magX)).coerceIn(1f - maxStretch, 1f + maxStretch)
         return sx to sy
     }
+
+    /**
+     * Anchors the edge opposite the drag direction so dragging stretches a button's trailing edge
+     * toward the finger while the control itself stays grounded in place.
+     */
+    fun stretchPivot(normX: Float, normY: Float): TransformOrigin = TransformOrigin(
+        pivotFractionX = (0.5f - normX * 0.25f).coerceIn(0.25f, 0.75f),
+        pivotFractionY = (0.5f - normY * 0.25f).coerceIn(0.25f, 0.75f),
+    )
 }
 
 private val StickyReturnSpec = spring<Float>(
-    dampingRatio = 0.56f,
-    stiffness = 420f,
-    visibilityThreshold = 0.1f,
+    dampingRatio = 0.62f,
+    stiffness = 480f,
+    visibilityThreshold = 0.002f,
 )
 
 /**
- * Adds a magnetic rubber-band translation and subtle directional jelly stretch while the user
- * holds and drags any floating element. Runs passively on [PointerEventPass.Initial] without
- * consuming events so clicks, long-presses, and sibling gestures continue working untouched.
+ * Adds a grounded, subtle jelly stretch (a few pixels of directional elongation with minimal shift)
+ * while the user holds and drags any floating element. Runs passively on [PointerEventPass.Initial]
+ * with zero per-move coroutine allocations and never consumes events.
  */
 @Composable
 internal fun Modifier.floatingStickyDrag(
-    maxOffset: Dp = 8.dp,
-    maxStretch: Float = 0.08f,
+    maxOffset: Dp = 1.8.dp,
+    maxStretch: Float = 0.065f,
+    pullRange: Dp = 36.dp,
     allowX: Boolean = true,
     allowY: Boolean = true,
     enabled: Boolean = true,
 ): Modifier {
     if (!enabled || rememberReduceMotion()) return this
-    val offsetX = remember { Animatable(0f) }
-    val offsetY = remember { Animatable(0f) }
+    var pullX by remember { mutableFloatStateOf(0f) }
+    var pullY by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
-    val maxPx = with(LocalDensity.current) { maxOffset.toPx() }
+    val density = LocalDensity.current
+    val maxShiftPx = with(density) { maxOffset.toPx() }
+    val pullRangePx = with(density) { pullRange.toPx().coerceAtLeast(1f) }
 
     return this
         .graphicsLayer {
-            val ox = offsetX.value
-            val oy = offsetY.value
-            if (ox != 0f || oy != 0f) {
-                val (sx, sy) = StickyDragMath.stretchScale(ox, oy, maxPx, maxStretch)
-                translationX = ox
-                translationY = oy
+            val px = pullX
+            val py = pullY
+            if (px != 0f || py != 0f) {
+                val (sx, sy) = StickyDragMath.stretchScale(px, py, 1f, maxStretch)
+                transformOrigin = StickyDragMath.stretchPivot(px, py)
+                translationX = px * maxShiftPx
+                translationY = py * maxShiftPx
                 scaleX = sx
                 scaleY = sy
+            } else {
+                transformOrigin = TransformOrigin.Center
+                translationX = 0f
+                translationY = 0f
+                scaleX = 1f
+                scaleY = 1f
             }
         }
-        .pointerInput(maxPx, allowX, allowY) {
+        .pointerInput(pullRangePx, allowX, allowY) {
+            var returnJob: Job? = null
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                returnJob?.cancel()
+                returnJob = null
                 val start = down.position
                 try {
                     while (true) {
@@ -90,19 +117,24 @@ internal fun Modifier.floatingStickyDrag(
                         if (!change.pressed) break
                         val dx = if (allowX) change.position.x - start.x else 0f
                         val dy = if (allowY) change.position.y - start.y else 0f
-                        if (abs(dx) > 0.5f || abs(dy) > 0.5f || offsetX.value != 0f || offsetY.value != 0f) {
-                            val rx = if (allowX) StickyDragMath.rubberBand(dx, maxPx) else 0f
-                            val ry = if (allowY) StickyDragMath.rubberBand(dy, maxPx) else 0f
-                            scope.launch {
-                                if (allowX) offsetX.snapTo(rx)
-                                if (allowY) offsetY.snapTo(ry)
-                            }
+                        if (abs(dx) > 0.5f || abs(dy) > 0.5f || pullX != 0f || pullY != 0f) {
+                            if (allowX) pullX = StickyDragMath.rubberBand(dx, pullRangePx) / pullRangePx
+                            if (allowY) pullY = StickyDragMath.rubberBand(dy, pullRangePx) / pullRangePx
                         }
                     }
                 } finally {
-                    if (offsetX.value != 0f || offsetY.value != 0f) {
-                        scope.launch { offsetX.animateTo(0f, StickyReturnSpec) }
-                        scope.launch { offsetY.animateTo(0f, StickyReturnSpec) }
+                    val sx = pullX
+                    val sy = pullY
+                    if (sx != 0f || sy != 0f) {
+                        returnJob = scope.launch {
+                            val k = Animatable(1f)
+                            k.animateTo(0f, StickyReturnSpec) {
+                                pullX = sx * value
+                                pullY = sy * value
+                            }
+                            pullX = 0f
+                            pullY = 0f
+                        }
                     }
                 }
             }

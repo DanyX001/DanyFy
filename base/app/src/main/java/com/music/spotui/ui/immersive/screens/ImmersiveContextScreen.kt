@@ -1108,7 +1108,7 @@ private fun InviteJoinBar(vm: ContextViewModel, p: ContextPageModel, modifier: M
         modifier = modifier
             .fillMaxWidth()
             // Floats over the list: glass, not an opaque card.
-            .floatingStickyDrag(maxOffset = 6.dp, maxStretch = 0.04f)
+            .floatingStickyDrag(maxOffset = 1.5.dp, maxStretch = 0.03f)
             .immersiveGlassSurface(RoundedCornerShape(16.dp))
             .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
     ) {

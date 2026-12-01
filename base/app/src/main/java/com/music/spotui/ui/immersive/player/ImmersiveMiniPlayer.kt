@@ -275,7 +275,7 @@ private fun Modifier.miniPlayerGestures(
 ): Modifier = pointerInput(Unit) {
     val threshold = TRACK_SWIPE_THRESHOLD.toPx()
     val disarmThreshold = threshold * 0.85f
-    val maxStickyYPx = 10.dp.toPx()
+    val maxStickyYPx = 3.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         val slopped = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture

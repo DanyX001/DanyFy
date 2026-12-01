@@ -27,6 +27,8 @@ import com.music.spotui.ui.immersive.shell.floatingStickyDrag
 import com.music.spotui.ui.immersive.shell.rememberImmersiveBackdrop
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -763,5 +765,84 @@ class SwipeBackTest {
             up()
         }
         rule.waitForIdle()
+    }
+
+    @Test
+    fun homeLibraryPagerSpamClicksCancelStaleAnimationsAndLandOnFinalTab() {
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                HomeLibraryPagerHost(
+                    modifier = Modifier.width(360.dp).height(640.dp),
+                    homeContent = { Box(Modifier.fillMaxSize()) },
+                    libraryContent = { Box(Modifier.fillMaxSize()) },
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        rule.runOnUiThread {
+            HomeLibraryPagerState.select(HomeLibraryPagerState.PAGE_LIBRARY, animate = true)
+            HomeLibraryPagerState.select(HomeLibraryPagerState.PAGE_HOME, animate = true)
+            HomeLibraryPagerState.select(HomeLibraryPagerState.PAGE_LIBRARY, animate = true)
+            HomeLibraryPagerState.select(HomeLibraryPagerState.PAGE_HOME, animate = true)
+            HomeLibraryPagerState.select(HomeLibraryPagerState.PAGE_LIBRARY, animate = true)
+        }
+        rule.waitForIdle()
+
+        assertEquals(HomeLibraryPagerState.PAGE_LIBRARY, HomeLibraryPagerState.activeTab)
+        assertEquals(HomeLibraryPagerState.PAGE_LIBRARY, HomeLibraryPagerState.targetTab)
+        assertEquals(1f, HomeLibraryPagerState.liveFraction, 0.01f)
+        assertFalse(HomeLibraryPagerState.isTracking)
+    }
+
+    @Test
+    fun stickyDragMathStretchPivotAnchorsOppositeDragEdge() {
+        assertEquals(TransformOrigin.Center, StickyDragMath.stretchPivot(0f, 0f))
+
+        val rightPull = StickyDragMath.stretchPivot(1f, 0f)
+        assertTrue(rightPull.pivotFractionX < 0.5f)
+        assertTrue(rightPull.pivotFractionX in 0.25f..0.75f)
+        assertEquals(0.5f, rightPull.pivotFractionY, 0.0001f)
+
+        val leftPull = StickyDragMath.stretchPivot(-1f, 0f)
+        assertTrue(leftPull.pivotFractionX > 0.5f)
+        assertTrue(leftPull.pivotFractionX in 0.25f..0.75f)
+
+        val extremePull = StickyDragMath.stretchPivot(5f, -5f)
+        assertTrue(extremePull.pivotFractionX in 0.25f..0.75f)
+        assertTrue(extremePull.pivotFractionY in 0.25f..0.75f)
+    }
+
+    @Test
+    fun glassPillMotionDragStretchDecaysCleanlyOnRelease() {
+        lateinit var motion: GlassPillMotion
+        rule.setContent {
+            val scope = rememberCoroutineScope()
+            motion = remember { GlassPillMotion(scope, 0) }
+        }
+        rule.waitForIdle()
+
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.runOnUiThread {
+                motion.startDrag()
+                motion.setDragStretch(0.08f, -0.03f)
+            }
+            val stretched = motion.liveSize(Size(100f, 40f), Size(108f, 44f))
+            assertTrue(stretched.width > 107f)
+            assertEquals(0.08f, motion.stretchX, 0.0001f)
+            assertEquals(-0.03f, motion.stretchY, 0.0001f)
+
+            rule.runOnUiThread {
+                motion.release(1)
+            }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        rule.waitForIdle()
+
+        assertEquals(0f, motion.stretchX, 0.001f)
+        assertEquals(0f, motion.stretchY, 0.001f)
+        assertTrue(motion.isFlat)
     }
 }

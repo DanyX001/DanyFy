@@ -48,12 +48,15 @@
 
 package com.music.spotui.ui.immersive.shell
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +79,7 @@ import com.music.spotui.ui.immersive.shell.backdrop.backdrops.layerBackdrop
 import com.music.spotui.ui.immersive.shell.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +97,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -102,6 +107,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Hoisted so the default is one stable lambda rather than a new one per call. */
@@ -344,11 +352,14 @@ private fun ExpandedTabs(
 
     // Unclipped: when Liquid Glass is active, the lifted lens stands slightly past the bar's edges.
     val glassActive = glassPill && !pill.isFlat
+    var bubblePullY by remember { mutableFloatStateOf(0f) }
+    val pullRangePx = with(density) { 36.dp.toPx().coerceAtLeast(1f) }
+    val bubblePullOffsetYPx = with(density) { 2.dp.toPx() }
     Box(
         modifier = modifier.floatingStickyDrag(
-            maxOffset = 6.dp,
-            maxStretch = 0.045f,
-            allowX = false,
+            maxOffset = 2.dp,
+            maxStretch = 0.015f,
+            allowX = true,
             allowY = true,
         ),
     ) {
@@ -372,6 +383,9 @@ private fun ExpandedTabs(
                     centerX = { pillCenterInRow(pill.position).x },
                     interactiveLift = !glassPill,
                     modifier = Modifier.matchParentSize(),
+                    extraScaleX = { 1f - 0.025f * abs(bubblePullY) },
+                    extraScaleY = { 1f + 0.06f * abs(bubblePullY) },
+                    extraOffsetY = { bubblePullY * bubblePullOffsetYPx },
                 )
             }
 
@@ -381,6 +395,41 @@ private fun ExpandedTabs(
                     .fillMaxWidth()
                     .onSizeChanged { rowSize = it }
                     .then(if (glassActive) Modifier.layerBackdrop(tabRow) else Modifier)
+                    .pointerInput(pullRangePx, reduceMotion) {
+                        if (reduceMotion) return@pointerInput
+                        var returnJob: Job? = null
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            returnJob?.cancel()
+                            returnJob = null
+                            val startY = down.position.y
+                            try {
+                                while (true) {
+                                    val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
+                                    val dy = change.position.y - startY
+                                    if (abs(dy) > 1f || bubblePullY != 0f) {
+                                        bubblePullY = StickyDragMath.rubberBand(dy, pullRangePx) / pullRangePx
+                                    }
+                                }
+                            } finally {
+                                val startVal = bubblePullY
+                                if (startVal != 0f) {
+                                    returnJob = coroutineScope.launch {
+                                        val k = Animatable(1f)
+                                        k.animateTo(
+                                            0f,
+                                            spring(dampingRatio = 0.62f, stiffness = 480f, visibilityThreshold = 0.002f),
+                                        ) {
+                                            bubblePullY = startVal * value
+                                        }
+                                        bubblePullY = 0f
+                                    }
+                                }
+                            }
+                        }
+                    }
                     // Keyed on whether a pill tab is selected too: the bar can be (re)composed with
                     // Search selected (it has no pill), and a handler that returned then would stay
                     // dead after the user came back to Home or Library.
@@ -400,10 +449,12 @@ private fun ExpandedTabs(
                             },
                             onDragCancel = {
                                 draggedByBar = false
+                                pill.setDragStretch(0f, 0f)
                                 pill.release(currentSelectedTabIndex)
                             },
                             onDragEnd = {
                                 draggedByBar = false
+                                pill.setDragStretch(0f, 0f)
                                 val absoluteIndexFloat = (dragStartIndex + totalDrag / tabStepPx)
                                     .coerceIn(0f, currentScope.tabs.lastIndex.toFloat())
                                 val newIndex = absoluteIndexFloat.roundToInt()
@@ -414,11 +465,22 @@ private fun ExpandedTabs(
                             },
                             onHorizontalDrag = { _, delta ->
                                 totalDrag += delta * direction
-                                val absoluteIndexFloat = (dragStartIndex + totalDrag / tabStepPx)
-                                    .coerceIn(0f, currentScope.tabs.lastIndex.toFloat())
-                                pill.dragTo(absoluteIndexFloat)
+                                val maxIndex = currentScope.tabs.lastIndex.toFloat().coerceAtLeast(0f)
+                                val rawIndex = dragStartIndex + totalDrag / tabStepPx
+                                val clamped = rawIndex.coerceIn(0f, maxIndex)
+                                if (rawIndex < 0f || rawIndex > maxIndex) {
+                                    val over = if (rawIndex < 0f) rawIndex else rawIndex - maxIndex
+                                    pill.dragTo(clamped + StickyDragMath.rubberBand(over, 0.06f))
+                                    pill.setDragStretch(
+                                        sx = abs(StickyDragMath.rubberBand(over, 0.09f)),
+                                        sy = -abs(StickyDragMath.rubberBand(over, 0.04f)),
+                                    )
+                                } else {
+                                    pill.setDragStretch(0f, 0f)
+                                    pill.dragTo(clamped)
+                                }
 
-                                val approximateTab = absoluteIndexFloat.roundToInt()
+                                val approximateTab = clamped.roundToInt()
                                 if (approximateTab != lastHapticTab) {
                                     haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                     lastHapticTab = approximateTab
@@ -473,9 +535,13 @@ private fun ExpandedTabs(
                         val rawX = pillCenterInRow(pill.position).x + padLeftPx
                         val minX = (halfW - maxOverhangPx).coerceAtMost(barWidthPx / 2f)
                         val maxX = (barWidthPx - halfW + maxOverhangPx).coerceAtLeast(barWidthPx / 2f)
-                        Offset(rawX.coerceIn(minX, maxX), rowHeightPx / 2f + padTopPx)
+                        Offset(rawX.coerceIn(minX, maxX), rowHeightPx / 2f + padTopPx + bubblePullY * bubblePullOffsetYPx)
                     },
-                    size = { pill.liveSize(restSize, liftedSize) },
+                    size = {
+                        val s = pill.liveSize(restSize, liftedSize)
+                        val ay = abs(bubblePullY)
+                        Size(s.width * (1f - 0.025f * ay), s.height * (1f + 0.06f * ay))
+                    },
                 )
             GlassSelectionPill(
                 motion = pill,
@@ -502,7 +568,7 @@ private fun ExpandedStandaloneTab(
         title = standaloneTab.title,
         isStandalone = true,
         modifier = modifier
-            .floatingStickyDrag(maxOffset = 8.dp, maxStretch = 0.08f)
+            .floatingStickyDrag(maxOffset = 1.8.dp, maxStretch = 0.065f)
             .background(colors.backgroundColor, shapes.standaloneTabShape)
             .then(tabBarContentModifier())
             .clickable(

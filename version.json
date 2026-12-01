@@ -1,9 +1,9 @@
 {
-  "version": "1.0.249",
-  "versionCode": 249,
+  "version": "1.0.250",
+  "versionCode": 250,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.249-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.249-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.249-Universal.apk",
-  "notes": "- Transparent Liquid Glass Pill Without Black Artifact: Fixed LayerBackdrop drawing an opaque black fill inside the lifted tab lens so the capsule refracts clearly over the frosted/glass bar in both Liquid Glass and Frost modes\n- Magnetic Sticky Drag-Stretch on Floating UI: Every floating clickable pill, button, circle, and the mini player gently rubber-bands and stretches in the direction you hold-and-drag before springing cleanly back with zero lag or tap interference"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.250-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.250-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.250-Universal.apk",
+  "notes": "- Anchored Liquid Stretch & Selected Bubble Stretch: Floating buttons now stay grounded in place and subtly elongate ~3px toward your finger with minimal 1.5-2dp aesthetic shift, while the selected Liquid Glass tab bubble stretches smoothly on edge over-drags and vertical pulls\n- Zero-Lag Home <-> Library Spam-Click Switching: Switching rapidly between Home and Library cancels in-flight animations immediately via collectLatest so switches never queue or lag behind your taps\n- Smooth Scrolling & Swiping Optimizations: Zero-alloc LayerBackdrop draw ordering, zero per-move coroutine overhead in FloatingStickyDrag, and reduced per-frame snapshot writes inside DrawBackdropNode"
 }

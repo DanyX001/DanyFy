@@ -74,6 +74,7 @@ import com.music.spotui.ui.screens.HomeScreen
 import com.music.spotui.ui.screens.LibraryScreen
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -89,7 +90,7 @@ internal object HomeLibraryPagerState {
     var targetTab by mutableIntStateOf(PAGE_HOME)
 
     internal val requests = MutableSharedFlow<Pair<Int, Boolean>>(
-        extraBufferCapacity = 4,
+        extraBufferCapacity = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
@@ -208,7 +209,7 @@ internal fun HomeLibraryPagerHost(
             } else {
                 pagerState.animateScrollToPage(
                     HomeLibraryPagerState.PAGE_HOME,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 520f),
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 640f),
                 )
             }
         }
@@ -218,18 +219,20 @@ internal fun HomeLibraryPagerHost(
         if (pagerState.currentPage != HomeLibraryPagerState.activeTab) {
             pagerState.scrollToPage(HomeLibraryPagerState.activeTab)
         }
-        HomeLibraryPagerState.requests.collect { (page, animate) ->
-            if (pagerState.currentPage != page) {
+        HomeLibraryPagerState.requests.collectLatest { (page, animate) ->
+            if (pagerState.currentPage != page || abs(pagerState.currentPageOffsetFraction) > 0.001f) {
                 if (animate && !reduceMotion) {
+                    HomeLibraryPagerState.isTracking = true
                     pagerState.animateScrollToPage(
                         page,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 520f),
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 640f),
                     )
                 } else {
                     pagerState.scrollToPage(page)
                 }
             }
             HomeLibraryPagerState.liveFraction = page.toFloat()
+            HomeLibraryPagerState.isTracking = false
         }
     }
 
@@ -389,11 +392,11 @@ internal fun PinnedHomeLibraryTopBar(
                                     icon = ImageVector.vectorResource(R.drawable.ic_friends_big),
                                     contentDescription = stringResource(R.string.friends_title),
                                     onClick = { if (homeInteractive) onFriendsClick() },
-                                    modifier = Modifier.floatingStickyDrag(maxOffset = 5.dp, maxStretch = 0.08f),
+                                    modifier = Modifier.floatingStickyDrag(maxOffset = 1.5.dp, maxStretch = 0.065f),
                                 )
                                 WhatsNewBell(
                                     size = controlSize,
-                                    modifier = Modifier.floatingStickyDrag(maxOffset = 5.dp, maxStretch = 0.08f),
+                                    modifier = Modifier.floatingStickyDrag(maxOffset = 1.5.dp, maxStretch = 0.065f),
                                 ) {
                                     if (homeInteractive) onWhatsNewClick()
                                 }
@@ -410,13 +413,13 @@ internal fun PinnedHomeLibraryTopBar(
                                     icon = Icons.Rounded.Add,
                                     contentDescription = stringResource(R.string.create_playlist_content_description),
                                     onClick = { if (!homeInteractive) state.onLibraryCreate() },
-                                    modifier = Modifier.floatingStickyDrag(maxOffset = 5.dp, maxStretch = 0.08f),
+                                    modifier = Modifier.floatingStickyDrag(maxOffset = 1.5.dp, maxStretch = 0.065f),
                                 )
                                 ImmersiveBarAction(
                                     icon = Icons.Rounded.Search,
                                     contentDescription = stringResource(R.string.library_search_text_hint),
                                     onClick = { if (!homeInteractive) state.onLibraryToggleSearch() },
-                                    modifier = Modifier.floatingStickyDrag(maxOffset = 5.dp, maxStretch = 0.08f),
+                                    modifier = Modifier.floatingStickyDrag(maxOffset = 1.5.dp, maxStretch = 0.065f),
                                     tint = if (state.librarySearchActive) Immersive.Accent else Immersive.Text,
                                 )
                             }
@@ -425,7 +428,7 @@ internal fun PinnedHomeLibraryTopBar(
                     Box(
                         Modifier
                             .testTag("pinnedProfileButton")
-                            .floatingStickyDrag(maxOffset = 7.dp, maxStretch = 0.08f)
+                            .floatingStickyDrag(maxOffset = 1.5.dp, maxStretch = 0.065f)
                             .height(ImmersiveHeaderContentHeight)
                             .width(controlSize + 12.dp)
                             .combinedClickable(
