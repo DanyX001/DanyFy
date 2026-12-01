@@ -1,9 +1,9 @@
 {
-  "version": "1.0.245",
-  "versionCode": 245,
+  "version": "1.0.246",
+  "versionCode": 246,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.245-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.245-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.245-Universal.apk",
-  "notes": "- Telegram/Chrome-Style Swipe Navigation + Disabled Native Predictive Back: Disabled Android's native left-edge predictive back preview and added an interactive thumb exclusion band on the left edge, plus direct swipe switching between Home (swipe left) and Library (swipe right)\n- Fixed Glass Blur Layering & Performance: Sorted and occluded overlapping pages inside LayerBackdrop, eliminated redundant full-screen Haze layer recording and hidden top-bar GPU passes, switched backdrop updates to event-driven frame refreshes with 0% idle polling, and eliminated per-frame MyNavHost recompositions\n- Song-Swipe Release Detent & Mini Haptics: Added arm/disarm threshold haptics (with a subtle mini-player scale pop) when dragging across the skip-track or player-dismiss point, plus light ticks on tabs, back buttons, top bar actions, and chips"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.246-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.246-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.246-Universal.apk",
+  "notes": "- Live Side-by-Side Home <-> Library Pager: Swiping horizontally between Home and Library now uses a live side-by-side HorizontalPager so you see the other screen sliding in under your finger in real time\n- Live Liquid Glass Selection Pill Tracking: The bottom floating tab pill lifts, refracts, ticks subtly across the midpoint, and glides live between Home and Library 1:1 with your finger while keeping background blur locked to both pages"
 }

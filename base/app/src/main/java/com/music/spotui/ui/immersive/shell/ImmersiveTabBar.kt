@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,27 +95,58 @@ internal fun rememberTabNavigation(navController: NavController): TabNavigation 
     // The tab the user is in, even on one of its sub-pages (album, artist...). Kept whether or
     // not the bar shows, so it survives the bar being hidden on the player.
     var selectedTab by rememberSaveable { mutableStateOf(Routes.Home.route) }
-    if (currentRoute in TabRoutes) selectedTab = currentRoute!!
+    val pagerTab = com.music.spotui.ui.navigation.HomeLibraryPagerState.activeTab
+    if (currentRoute == Routes.Home.route) {
+        selectedTab = if (pagerTab == com.music.spotui.ui.navigation.HomeLibraryPagerState.PAGE_LIBRARY) {
+            Routes.Library.route
+        } else {
+            Routes.Home.route
+        }
+    } else if (currentRoute in TabRoutes) {
+        selectedTab = currentRoute!!
+    }
 
     val onTabClick: (Routes) -> Unit = { item ->
         com.music.spotui.di.Haptics.light()
-        // Standard bottom-tab navigation: each tab keeps its state (no reload, scroll kept).
-        if (item.route == selectedTab) {
-            if (currentRoute == item.route) {
-                // Already on the tab's own page: nothing to reload, only the re-tap shortcut.
-                TabReselect.emit(item.route)
-            } else if (!navController.popBackStack(item.route, inclusive = false)) {
-                // On one of its sub-pages: back to its root page first.
-                navController.navigate(item.route) { launchSingleTop = true }
+        if (item == Routes.Home || item == Routes.Library) {
+            val targetPage = if (item == Routes.Library) {
+                com.music.spotui.ui.navigation.HomeLibraryPagerState.PAGE_LIBRARY
+            } else {
+                com.music.spotui.ui.navigation.HomeLibraryPagerState.PAGE_HOME
+            }
+            if (currentRoute == Routes.Home.route) {
+                if (com.music.spotui.ui.navigation.HomeLibraryPagerState.activeTab == targetPage) {
+                    TabReselect.emit(item.route)
+                } else {
+                    com.music.spotui.ui.navigation.HomeLibraryPagerState.select(targetPage, animate = true)
+                    selectedTab = item.route
+                }
+            } else {
+                com.music.spotui.ui.navigation.HomeLibraryPagerState.select(targetPage, animate = false)
+                selectedTab = item.route
+                if (!navController.popBackStack(Routes.Home.route, inclusive = false)) {
+                    navController.navigate(Routes.Home.route) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = false
+                    }
+                }
             }
         } else {
-            selectedTab = item.route
-            navController.navigate(item.route) {
-                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                launchSingleTop = true
-                // Home always opens Home itself (its scroll kept), not the page last left
-                // open from it (a playlist, an artist...).
-                restoreState = item.route != Routes.Home.route
+            // Search keeps standard bottom-tab navigation.
+            if (item.route == selectedTab) {
+                if (currentRoute == item.route) {
+                    TabReselect.emit(item.route)
+                } else if (!navController.popBackStack(item.route, inclusive = false)) {
+                    navController.navigate(item.route) { launchSingleTop = true }
+                }
+            } else {
+                selectedTab = item.route
+                navController.navigate(item.route) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
             }
         }
     }
@@ -141,10 +173,22 @@ internal fun TabBarContent(
 
     // A factory, not a value: each of the two surfaces gets its own glass modifier.
     val glassSurface: @Composable () -> Modifier = { Modifier.immersiveGlassSurface(pillShape) }
+    val inHomeLibrary = selectedTab == Routes.Home.route || selectedTab == Routes.Library.route
+    val pagerDragging = inHomeLibrary && com.music.spotui.ui.navigation.HomeLibraryPagerState.isDragging
+    val displayTab by remember(selectedTab, inHomeLibrary) {
+        derivedStateOf {
+            if (inHomeLibrary && com.music.spotui.ui.navigation.HomeLibraryPagerState.isDragging) {
+                if (com.music.spotui.ui.navigation.HomeLibraryPagerState.liveFraction >= 0.5f) Routes.Library.route
+                else Routes.Home.route
+            } else {
+                selectedTab
+            }
+        }
+    }
 
     Box(modifier = modifier, contentAlignment = Alignment.BottomCenter) {
         FloatingTabBar(
-            selectedTabKey = selectedTab,
+            selectedTabKey = displayTab,
             modifier = Modifier.fillMaxWidth(),
             tabBarContentModifier = glassSurface,
             colors = FloatingTabBarDefaults.colors(
@@ -156,11 +200,14 @@ internal fun TabBarContent(
                 tabExpandedContentPadding = PaddingValues(vertical = TAB_VERTICAL_PADDING),
             ),
             reduceMotion = reduceMotion,
-            contentKey = selectedTab,
+            contentKey = displayTab,
+            externalDragActive = pagerDragging,
+            externalDragPosition = { com.music.spotui.ui.navigation.HomeLibraryPagerState.liveFraction },
+            externalTargetIndex = { com.music.spotui.ui.navigation.HomeLibraryPagerState.targetTab },
         ) {
             // Search is the odd one out: a circle of its own beside the pill.
             listOf(Routes.Home, Routes.Library).forEach { item ->
-                val tint = if (selectedTab == item.route) Immersive.Accent else Immersive.Text.copy(alpha = 0.65f)
+                val tint = if (displayTab == item.route) Immersive.Accent else Immersive.Text.copy(alpha = 0.65f)
                 tab(
                     key = item.route,
                     icon = { TabIcon(item, tint) },

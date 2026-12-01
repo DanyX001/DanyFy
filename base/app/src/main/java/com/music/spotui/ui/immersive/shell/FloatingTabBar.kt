@@ -83,6 +83,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -138,6 +139,9 @@ internal fun FloatingTabBar(
     sizes: FloatingTabBarSizes = FloatingTabBarDefaults.sizes(),
     reduceMotion: Boolean = false,
     contentKey: Any? = null,
+    externalDragActive: Boolean = false,
+    externalDragPosition: () -> Float = { 0f },
+    externalTargetIndex: () -> Int = { 0 },
     content: FloatingTabBarScope.() -> Unit,
 ) {
     val scope = remember(contentKey) { FloatingTabBarScopeImpl().apply { content() } }
@@ -161,6 +165,9 @@ internal fun FloatingTabBar(
                 sizes = sizes,
                 colors = colors,
                 reduceMotion = reduceMotion,
+                externalDragActive = externalDragActive,
+                externalDragPosition = externalDragPosition,
+                externalTargetIndex = externalTargetIndex,
                 tabBarContentModifier = tabBarContentModifier,
                 modifier = Modifier.weight(1f),
             )
@@ -219,6 +226,9 @@ private fun ExpandedTabs(
     sizes: FloatingTabBarSizes,
     colors: FloatingTabBarColors,
     reduceMotion: Boolean,
+    externalDragActive: Boolean,
+    externalDragPosition: () -> Float,
+    externalTargetIndex: () -> Int,
     modifier: Modifier,
     tabBarContentModifier: @Composable () -> Modifier,
 ) {
@@ -242,6 +252,10 @@ private fun ExpandedTabs(
     var rowSize by remember { mutableStateOf(IntSize.Zero) }
     var lastHapticTab by remember { mutableIntStateOf(selectedTabIndex) }
     var lastSelectedTabIndex by remember { mutableIntStateOf(selectedTabIndex) }
+    var draggedByBar by remember { mutableStateOf(false) }
+    var syncedExternalDrag by remember { mutableStateOf(false) }
+    val currentDragPos by rememberUpdatedState(externalDragPosition)
+    val currentExternalTarget by rememberUpdatedState(externalTargetIndex)
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val isRtl = layoutDirection == LayoutDirection.Rtl
@@ -281,13 +295,39 @@ private fun ExpandedTabs(
     }
     val showPill = selectedTabIndex >= 0 && tabWidthPx > 0f
 
+    LaunchedEffect(externalDragActive, selectedTabIndex >= 0) {
+        val pillVisible = selectedTabIndex >= 0 && currentScope.tabs.isNotEmpty()
+        if (pillVisible && !draggedByBar && externalDragActive) {
+            syncedExternalDrag = true
+            pill.startDrag()
+            snapshotFlow { currentDragPos() }.collect { rawPos ->
+                val clamped = rawPos.coerceIn(0f, currentScope.tabs.lastIndex.toFloat())
+                pill.dragTo(clamped)
+                val approx = clamped.roundToInt()
+                if (approx != lastHapticTab) {
+                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    lastHapticTab = approx
+                }
+            }
+        } else if (syncedExternalDrag) {
+            syncedExternalDrag = false
+            val maxIndex = currentScope.tabs.lastIndex.coerceAtLeast(0)
+            val dest = currentExternalTarget().coerceIn(0, maxIndex)
+            pill.release(dest)
+            lastSelectedTabIndex = dest
+            lastHapticTab = dest
+        }
+    }
+
     LaunchedEffect(selectedTabIndex) {
         if (selectedTabIndex >= 0) {
-            // Back from the standalone tab there is no tab to travel from.
-            if (lastSelectedTabIndex < 0) {
-                pill.snapTo(selectedTabIndex)
-            } else {
-                pill.animateTo(selectedTabIndex)
+            if (!syncedExternalDrag && !draggedByBar) {
+                // Back from the standalone tab there is no tab to travel from.
+                if (lastSelectedTabIndex < 0) {
+                    pill.snapTo(selectedTabIndex)
+                } else {
+                    pill.animateTo(selectedTabIndex)
+                }
             }
         }
         lastSelectedTabIndex = selectedTabIndex
@@ -338,12 +378,17 @@ private fun ExpandedTabs(
                         var dragStartIndex = currentSelectedTabIndex
                         detectHorizontalDragGestures(
                             onDragStart = {
+                                draggedByBar = true
                                 totalDrag = 0f
                                 dragStartIndex = currentSelectedTabIndex
                                 pill.startDrag()
                             },
-                            onDragCancel = { pill.release(currentSelectedTabIndex) },
+                            onDragCancel = {
+                                draggedByBar = false
+                                pill.release(currentSelectedTabIndex)
+                            },
                             onDragEnd = {
+                                draggedByBar = false
                                 val absoluteIndexFloat = (dragStartIndex + totalDrag / tabStepPx)
                                     .coerceIn(0f, currentScope.tabs.lastIndex.toFloat())
                                 val newIndex = absoluteIndexFloat.roundToInt()

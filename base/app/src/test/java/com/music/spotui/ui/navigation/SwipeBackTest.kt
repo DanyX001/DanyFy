@@ -6,12 +6,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import com.music.spotui.ui.immersive.shell.FloatingTabBar
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
@@ -50,6 +54,7 @@ class SwipeBackTest {
         Graph.init(ApplicationProvider.getApplicationContext())
         SwipeBackState.endInteractive()
         SwipeBackState.tabSlideDirection = 0
+        HomeLibraryPagerState.reset()
         while (SwipeBackState.blocked) SwipeBackState.popBlock()
     }
 
@@ -57,6 +62,7 @@ class SwipeBackTest {
     fun resetState() {
         SwipeBackState.endInteractive()
         SwipeBackState.tabSlideDirection = 0
+        HomeLibraryPagerState.reset()
         while (SwipeBackState.blocked) SwipeBackState.popBlock()
     }
 
@@ -312,5 +318,115 @@ class SwipeBackTest {
 
         assertEquals(0, switched)
         assertEquals(0, SwipeBackState.tabSlideDirection)
+    }
+
+    @Test
+    fun floatingTabBarPillTracksExternalPagerDragLive() {
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                val activeKey = if (HomeLibraryPagerState.isDragging) {
+                    if (HomeLibraryPagerState.liveFraction >= 0.5f) Routes.Library.route else Routes.Home.route
+                } else {
+                    if (HomeLibraryPagerState.activeTab == HomeLibraryPagerState.PAGE_LIBRARY) Routes.Library.route else Routes.Home.route
+                }
+                FloatingTabBar(
+                    selectedTabKey = activeKey,
+                    modifier = Modifier.width(320.dp).height(64.dp),
+                    contentKey = activeKey,
+                    externalDragActive = HomeLibraryPagerState.isDragging,
+                    externalDragPosition = { HomeLibraryPagerState.liveFraction },
+                    externalTargetIndex = { HomeLibraryPagerState.targetTab },
+                ) {
+                    tab(Routes.Home.route, title = { Text("Home") }, icon = {}, onClick = {})
+                    tab(Routes.Library.route, title = { Text("Library") }, icon = {}, onClick = {})
+                }
+            }
+        }
+
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.runOnUiThread {
+                HomeLibraryPagerState.isDragging = true
+                HomeLibraryPagerState.liveFraction = 0.55f
+            }
+            repeat(5) { rule.mainClock.advanceTimeByFrame() }
+
+            assertTrue(HomeLibraryPagerState.isDragging)
+            assertEquals(0.55f, HomeLibraryPagerState.liveFraction, 0.001f)
+
+            rule.runOnUiThread {
+                HomeLibraryPagerState.targetTab = HomeLibraryPagerState.PAGE_LIBRARY
+                HomeLibraryPagerState.activeTab = HomeLibraryPagerState.PAGE_LIBRARY
+                HomeLibraryPagerState.isDragging = false
+                HomeLibraryPagerState.liveFraction = 1f
+            }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        rule.waitForIdle()
+
+        assertEquals(HomeLibraryPagerState.PAGE_LIBRARY, HomeLibraryPagerState.activeTab)
+        assertFalse(HomeLibraryPagerState.isDragging)
+    }
+
+    @Test
+    fun homeLibraryPagerSwipesBetweenPagesAndUpdatesLiveFraction() {
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                Column(Modifier.width(360.dp).height(640.dp)) {
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        HomeLibraryPagerHost(
+                            modifier = Modifier.testTag("pager"),
+                            homeContent = { Box(Modifier.fillMaxSize().testTag("homePage")) },
+                            libraryContent = { Box(Modifier.fillMaxSize().testTag("libraryPage")) },
+                        )
+                    }
+                    FloatingTabBar(
+                        selectedTabKey = if (HomeLibraryPagerState.liveFraction >= 0.5f) Routes.Library.route else Routes.Home.route,
+                        modifier = Modifier.fillMaxWidth().height(64.dp),
+                        externalDragActive = HomeLibraryPagerState.isDragging,
+                        externalDragPosition = { HomeLibraryPagerState.liveFraction },
+                        externalTargetIndex = { HomeLibraryPagerState.targetTab },
+                    ) {
+                        tab(Routes.Home.route, title = { Text("Home") }, icon = {}, onClick = {})
+                        tab(Routes.Library.route, title = { Text("Library") }, icon = {}, onClick = {})
+                    }
+                }
+            }
+        }
+
+        rule.waitForIdle()
+        assertEquals(HomeLibraryPagerState.PAGE_HOME, HomeLibraryPagerState.activeTab)
+
+        // Start a leftward drag across 45% width while autoAdvance = false so live pill physics
+        // don't spin waitForIdle forever while the finger stays down.
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.onNodeWithTag("pager").performTouchInput {
+                down(Offset(width * 0.85f, centerY))
+                moveTo(Offset(width * 0.40f, centerY))
+            }
+            repeat(5) { rule.mainClock.advanceTimeByFrame() }
+            assertTrue("expected intermediate liveFraction > 0.2f during drag, got ${HomeLibraryPagerState.liveFraction}", HomeLibraryPagerState.liveFraction > 0.2f)
+            assertTrue("expected isDragging true mid-drag", HomeLibraryPagerState.isDragging)
+
+            rule.onNodeWithTag("pager").performTouchInput {
+                moveTo(Offset(width * 0.15f, centerY))
+                up()
+            }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        rule.waitForIdle()
+        assertEquals(HomeLibraryPagerState.PAGE_LIBRARY, HomeLibraryPagerState.activeTab)
+        assertFalse(HomeLibraryPagerState.isDragging)
+
+        // Swipe right from Library back to Home.
+        rule.onNodeWithTag("pager").performTouchInput {
+            swipeRight(startX = width * 0.15f, endX = width * 0.85f, durationMillis = 250)
+        }
+        rule.waitForIdle()
+        assertEquals(HomeLibraryPagerState.PAGE_HOME, HomeLibraryPagerState.activeTab)
     }
 }

@@ -183,6 +183,28 @@ private class TabNavigation(private val navController: NavHostController, privat
     val selected: String get() = state.value
 
     fun open(item: Routes) {
+        if (item == Routes.Home || item == Routes.Library) {
+            val targetPage = if (item == Routes.Library) HomeLibraryPagerState.PAGE_LIBRARY else HomeLibraryPagerState.PAGE_HOME
+            if (currentRoute == Routes.Home.route) {
+                if (HomeLibraryPagerState.activeTab == targetPage) {
+                    TabReselect.emit(item.route)
+                } else {
+                    HomeLibraryPagerState.select(targetPage, animate = true)
+                    state.value = item.route
+                }
+            } else {
+                HomeLibraryPagerState.select(targetPage, animate = false)
+                state.value = item.route
+                if (!navController.popBackStack(Routes.Home.route, inclusive = false)) {
+                    navController.navigate(Routes.Home.route) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = false
+                    }
+                }
+            }
+            return
+        }
         // Standard bottom-tab navigation: each tab keeps its
         // state (no reload, scroll kept) when you come back.
         if (item.route == state.value) {
@@ -213,7 +235,12 @@ private fun rememberTabNavigation(navController: NavHostController): TabNavigati
     val currentRoute = navStack?.destination?.route
     // The tab the user is in, even on one of its sub-pages (album, artist…).
     val selectedTab = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(Routes.Home.route) }
-    if (currentRoute in TabItems.map { it.route }) selectedTab.value = currentRoute!!
+    val pagerTab = HomeLibraryPagerState.activeTab
+    if (currentRoute == Routes.Home.route) {
+        selectedTab.value = if (pagerTab == HomeLibraryPagerState.PAGE_LIBRARY) Routes.Library.route else Routes.Home.route
+    } else if (currentRoute in TabItems.map { it.route }) {
+        selectedTab.value = currentRoute!!
+    }
     return TabNavigation(navController, selectedTab, currentRoute)
 }
 

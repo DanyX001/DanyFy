@@ -182,6 +182,7 @@ fun SwipeBackBlockEffect(enabled: Boolean) {
 fun InteractiveSwipeBackContainer(
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    excludeLeftEdge: Boolean = enabled,
     onSwipeLeftTab: (() -> Unit)? = null,
     onSwipeRightTab: (() -> Unit)? = null,
     content: @Composable () -> Unit,
@@ -204,7 +205,7 @@ fun InteractiveSwipeBackContainer(
     val reduceState by rememberUpdatedState(reduceMotion)
     val densityState by rememberUpdatedState(density.density)
 
-    val excludeLeftThumbBand = activeEnabled || canSwipeRightTab
+    val excludeLeftThumbBand = excludeLeftEdge || canSwipeRightTab
     val gestureModifier = if (!excludeLeftThumbBand) {
         Modifier
     } else {

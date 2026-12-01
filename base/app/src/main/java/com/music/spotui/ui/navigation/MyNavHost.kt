@@ -70,6 +70,8 @@ fun MyNavHost(
     val currentRoute = backStackEntry?.destination?.route
     val canSwipeBack = currentRoute?.let { it !in tabRoutes && it !in sheetRoutes } == true &&
         navHostController.previousBackStackEntry != null
+    val inLibraryPager = currentRoute == Routes.Home.route &&
+        HomeLibraryPagerState.activeTab == HomeLibraryPagerState.PAGE_LIBRARY
 
     LaunchedEffect(currentRoute) {
         if (SwipeBackState.tabSlideDirection != 0) {
@@ -78,21 +80,10 @@ fun MyNavHost(
         }
     }
 
-    val switchTab: (String) -> Unit = remember(navHostController) {
-        { route ->
-            navHostController.navigate(route) {
-                popUpTo(navHostController.graph.findStartDestination().id) { saveState = true }
-                launchSingleTop = true
-                restoreState = route != Routes.Home.route
-            }
-        }
-    }
-
     com.music.spotui.ui.components.ArtistChooserHost()
     InteractiveSwipeBackContainer(
         enabled = canSwipeBack,
-        onSwipeLeftTab = if (currentRoute == Routes.Home.route) ({ switchTab(Routes.Library.route) }) else null,
-        onSwipeRightTab = if (currentRoute == Routes.Library.route) ({ switchTab(Routes.Home.route) }) else null,
+        excludeLeftEdge = canSwipeBack || inLibraryPager,
         modifier = modifier,
     ) {
         NavHost(
@@ -143,13 +134,22 @@ fun MyNavHost(
             },
         ){
         page(Routes.Home.route){
-            if (isImmersive()) com.music.spotui.ui.immersive.screens.ImmersiveHomeScreen(navHostController) else HomeScreen(navHostController)
+            HomeLibraryPager(navHostController, isImmersive = isImmersive())
         }
         page(Routes.Search.route){
             if (isImmersive()) com.music.spotui.ui.immersive.screens.ImmersiveSearchScreen(navHostController) else SearchScreen(navHostController)
         }
         page(Routes.Library.route) {
-            if (isImmersive()) com.music.spotui.ui.immersive.screens.ImmersiveLibraryScreen(navHostController) else LibraryScreen(navHostController)
+            LaunchedEffect(Unit) {
+                HomeLibraryPagerState.select(HomeLibraryPagerState.PAGE_LIBRARY, animate = false)
+                if (!navHostController.popBackStack(Routes.Home.route, inclusive = false)) {
+                    navHostController.navigate(Routes.Home.route) {
+                        popUpTo(navHostController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = false
+                    }
+                }
+            }
         }
         // Older links to the player route open the player sheet over the page instead.
         page(Routes.Player.route){
