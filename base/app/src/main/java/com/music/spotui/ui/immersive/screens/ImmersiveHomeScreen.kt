@@ -6,7 +6,10 @@
 package com.music.spotui.ui.immersive.screens
 
 import com.music.spotui.ui.immersive.shell.immersiveHazeSource
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import com.music.spotui.ui.components.arrivingRow
@@ -27,6 +30,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -196,30 +200,48 @@ fun ImmersiveHomeScreen(navController: NavController) {
                 }
             }
         }
-        // The greeting, the bell and the profile disc on floating glass; the feed scrolls under it.
-        ImmersiveFloatingHeader(title, collapse = rememberTopBarCollapse(listState, 24.dp)) {
-            // Friend activity, out of the tab bar: beside the profile, as Spotify has it.
-            com.music.spotui.ui.immersive.shell.ImmersiveBarAction(
-                androidx.compose.ui.graphics.vector.ImageVector.vectorResource(R.drawable.ic_friends_big),
-                contentDescription = stringResource(R.string.friends_title),
-                onClick = { navController.navigate(com.music.spotui.ui.navigation.Routes.Friends.route) },
-            )
-            val size = LocalBarControlSize.current
-            WhatsNewBell(size) { navController.navigate(Routes.WhatsNew.route) }
-            // The tap area is the header's full height and reaches past the disc toward the
-            // title, so the small disc of the minimized bar is still easy to hit.
-            Box(
-                Modifier
-                    .height(ImmersiveHeaderContentHeight)
-                    .width(size + 20.dp)
-                    .immersiveClickable(onClick = { showProfile = true }),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
+        val pinnedHeader = com.music.spotui.ui.navigation.LocalHomeLibraryHeader.current
+        val collapse = rememberTopBarCollapse(listState, 24.dp)
+        if (pinnedHeader != null) {
+            SideEffect {
+                pinnedHeader.homeTitle = title
+                pinnedHeader.homeCollapse = collapse
+                pinnedHeader.onHomeProfileLongPress = { showProfile = true }
+            }
+        } else {
+            // The greeting, the bell and the profile disc on floating glass; the feed scrolls under it.
+            ImmersiveFloatingHeader(title, collapse = collapse) {
+                // Friend activity, out of the tab bar: beside the profile, as Spotify has it.
+                com.music.spotui.ui.immersive.shell.ImmersiveBarAction(
+                    androidx.compose.ui.graphics.vector.ImageVector.vectorResource(R.drawable.ic_friends_big),
+                    contentDescription = stringResource(R.string.friends_title),
+                    onClick = { navController.navigate(com.music.spotui.ui.navigation.Routes.Friends.route) },
+                )
+                val size = LocalBarControlSize.current
+                WhatsNewBell(size) { navController.navigate(Routes.WhatsNew.route) }
+                // Tapping the profile disc opens Settings directly; long-press still opens the profile sheet.
+                @OptIn(ExperimentalFoundationApi::class)
                 Box(
-                    Modifier.size(size).graphicsLayer { scaleX = size / 44.dp; scaleY = scaleX },
-                    contentAlignment = Alignment.Center,
+                    Modifier
+                        .height(ImmersiveHeaderContentHeight)
+                        .width(size + 20.dp)
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {
+                                com.music.spotui.di.Haptics.light()
+                                navController.navigate(Routes.Settings.route)
+                            },
+                            onLongClick = { showProfile = true },
+                        ),
+                    contentAlignment = Alignment.CenterEnd,
                 ) {
-                    ProfileDisc(onClick = null)
+                    Box(
+                        Modifier.size(size).graphicsLayer { scaleX = size / 44.dp; scaleY = scaleX },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ProfileDisc(onClick = null)
+                    }
                 }
             }
         }
@@ -228,7 +250,7 @@ fun ImmersiveHomeScreen(navController: NavController) {
 
 /** The bell left of the profile disc: opens "What's New". Its tap area is the header's full height, as the disc's is. */
 @Composable
-private fun WhatsNewBell(size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+internal fun WhatsNewBell(size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
     Box(
         Modifier
             .height(ImmersiveHeaderContentHeight)

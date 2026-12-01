@@ -239,7 +239,13 @@ internal fun Modifier.immersiveLiquidGlass(
  * the Liquid Glass does. Clip it to its shape before this.
  */
 @Composable
-internal fun Modifier.immersivePageFrost(page: LayerBackdrop, tint: Color, blur: Float): Modifier {
+internal fun Modifier.immersivePageFrost(
+    page: LayerBackdrop,
+    tint: Color,
+    blur: Float,
+    shape: Shape = androidx.compose.ui.graphics.RectangleShape,
+): Modifier {
+    val export = LocalGlassExport.current
     val backdrop = remember(page) { PageBackdrop(page) }
     val effects = remember(blur) {
         val block: com.music.spotui.ui.immersive.shell.backdrop.BackdropEffectScope.() -> Unit = {
@@ -253,11 +259,12 @@ internal fun Modifier.immersivePageFrost(page: LayerBackdrop, tint: Color, blur:
     }
     return drawBackdrop(
         backdrop = backdrop,
-        shape = { androidx.compose.ui.graphics.RectangleShape },
+        shape = { shape },
         effects = effects,
         highlight = null,
         shadow = null,
         onDrawSurface = surface,
+        exportedBackdrop = export,
         backdropScale = GLASS_RESOLUTION_SCALE,
     )
 }

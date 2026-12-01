@@ -169,6 +169,7 @@ private class DrawBackdropElement(
         if (node.exportedBackdrop != exportedBackdrop) {
             node.exportedBackdrop?.layerCoordinates = null
             node.exportedBackdrop = exportedBackdrop
+            node.syncExportedCoordinates()
         }
         node.onDrawBehind = onDrawBehind
         node.onDrawBackdrop = onDrawBackdrop
@@ -256,6 +257,12 @@ private class DrawBackdropNode(
     private var padding by mutableFloatStateOf(0f)
 
     private val exportClipPath = androidx.compose.ui.graphics.Path()
+
+    private var lastExportCoordinates: LayoutCoordinates? = null
+
+    fun syncExportedCoordinates() {
+        exportedBackdrop?.layerCoordinates = lastExportCoordinates
+    }
 
     private val recordBackdropBlock: (DrawScope.() -> Unit) = {
         val canvas = drawContext.canvas
@@ -378,6 +385,7 @@ private class DrawBackdropNode(
                     layoutCoordinates = null
                 }
             }
+            lastExportCoordinates = coordinates
             exportedBackdrop?.layerCoordinates = coordinates
             // Invalidate readers when the exported surface moves or repositions (#172).
             exportedBackdrop?.moves = (exportedBackdrop?.moves ?: 0) + 1
@@ -420,6 +428,7 @@ private class DrawBackdropNode(
 
         effectScope.reset()
         layoutCoordinates = null
+        lastExportCoordinates = null
         exportedBackdrop?.layerCoordinates = null
     }
 }

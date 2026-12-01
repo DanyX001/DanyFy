@@ -20,6 +20,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -56,6 +57,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -280,33 +282,57 @@ fun ImmersiveLibraryScreen(navController: NavController) {
             )
         }
       }
+        val pinnedHeader = com.music.spotui.ui.navigation.LocalHomeLibraryHeader.current
         val collapse = if (gridView && !loading) gridCollapse(gridState) else rememberTopBarCollapse(listState)
-        ImmersiveTopBar(title, collapse) {
-            ImmersiveBarAction(
-                Icons.Rounded.Add,
-                stringResource(R.string.create_playlist_content_description),
-                onClick = { creating = true },
-            )
-            ImmersiveBarAction(
-                Icons.Rounded.Search,
-                stringResource(R.string.library_search_text_hint),
-                onClick = {
+        if (pinnedHeader != null) {
+            SideEffect {
+                pinnedHeader.libraryTitle = title
+                pinnedHeader.libraryCollapse = collapse
+                pinnedHeader.librarySearchActive = searchActive
+                pinnedHeader.onLibraryCreate = { creating = true }
+                pinnedHeader.onLibraryToggleSearch = {
                     searchActive = !searchActive
                     if (!searchActive) searchQuery = ""
-                },
-                tint = if (searchActive) Immersive.Accent else Immersive.Text,
-            )
-            // The whole 44 dp slot takes the tap, not only the 36 dp disc in it.
-            Box(
-                Modifier.size(44.dp).immersiveClickable(onClick = { showAccount = true }),
-                contentAlignment = Alignment.Center,
-            ) {
-                AvatarDisc(
-                    url = avatar?.imageUrl,
-                    initial = avatar?.name?.trim()?.firstOrNull()?.uppercase() ?: "•",
-                    contentDescription = stringResource(R.string.account_title),
-                    onClick = null,
+                }
+                pinnedHeader.onLibraryProfileLongPress = { showAccount = true }
+            }
+        } else {
+            ImmersiveTopBar(title, collapse) {
+                ImmersiveBarAction(
+                    Icons.Rounded.Add,
+                    stringResource(R.string.create_playlist_content_description),
+                    onClick = { creating = true },
                 )
+                ImmersiveBarAction(
+                    Icons.Rounded.Search,
+                    stringResource(R.string.library_search_text_hint),
+                    onClick = {
+                        searchActive = !searchActive
+                        if (!searchActive) searchQuery = ""
+                    },
+                    tint = if (searchActive) Immersive.Accent else Immersive.Text,
+                )
+                // Tapping the profile disc opens Settings directly; long-press still opens accounts.
+                @OptIn(ExperimentalFoundationApi::class)
+                Box(
+                    Modifier.size(44.dp).combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {
+                            com.music.spotui.di.Haptics.light()
+                            navController.navigate(Routes.Settings.route)
+                        },
+                        onLongClick = { showAccount = true },
+                    ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AvatarDisc(
+                        url = avatar?.imageUrl,
+                        initial = avatar?.name?.trim()?.firstOrNull()?.uppercase() ?: "•",
+                        contentDescription = stringResource(R.string.account_title),
+                        onClick = null,
+                    )
+                }
             }
         }
     }

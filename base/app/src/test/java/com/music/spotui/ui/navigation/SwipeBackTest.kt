@@ -25,14 +25,18 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
+import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import com.music.spotui.data.preferences.Look
 import com.music.spotui.di.Graph
+import com.music.spotui.ui.immersive.pages.SettingsPage
+import com.music.spotui.ui.immersive.pages.depth
 import com.music.spotui.ui.look.LocalLook
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -578,5 +582,114 @@ class SwipeBackTest {
 
         assertEquals(HomeLibraryPagerState.PAGE_LIBRARY, HomeLibraryPagerState.activeTab)
         assertFalse(HomeLibraryPagerState.isTracking)
+    }
+
+    @Test
+    fun homeLibraryPagerFastFlickNeverStaysOutOfSyncWithVisiblePage() {
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                Column(Modifier.width(360.dp).height(640.dp)) {
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        HomeLibraryPagerHost(
+                            modifier = Modifier.testTag("pager"),
+                            homeContent = { Box(Modifier.fillMaxSize()) },
+                            libraryContent = { Box(Modifier.fillMaxSize()) },
+                        )
+                    }
+                    FloatingTabBar(
+                        selectedTabKey = if (HomeLibraryPagerState.isTracking) {
+                            if (HomeLibraryPagerState.liveFraction >= 0.5f) Routes.Library.route else Routes.Home.route
+                        } else {
+                            if (HomeLibraryPagerState.activeTab == HomeLibraryPagerState.PAGE_LIBRARY) Routes.Library.route else Routes.Home.route
+                        },
+                        modifier = Modifier.fillMaxWidth().height(64.dp),
+                        contentKey = Unit,
+                        externalDragActive = HomeLibraryPagerState.isTracking,
+                        externalDragPosition = { HomeLibraryPagerState.liveFraction },
+                        externalTargetIndex = { HomeLibraryPagerState.targetTab },
+                    ) {
+                        tab(Routes.Home.route, title = { Text("Home") }, icon = {}, onClick = {})
+                        tab(Routes.Library.route, title = { Text("Library") }, icon = {}, onClick = {})
+                    }
+                }
+            }
+        }
+
+        rule.waitForIdle()
+        // Home -> Library -> Home -> Library rapid flicks.
+        val expectedSequence = listOf(
+            true to HomeLibraryPagerState.PAGE_LIBRARY,
+            false to HomeLibraryPagerState.PAGE_HOME,
+            true to HomeLibraryPagerState.PAGE_LIBRARY,
+        )
+        for ((toLibrary, expectedTab) in expectedSequence) {
+            rule.onNodeWithTag("pager").performTouchInput {
+                if (toLibrary) {
+                    swipeLeft(startX = width * 0.85f, endX = width * 0.50f, durationMillis = 45)
+                } else {
+                    swipeRight(startX = width * 0.15f, endX = width * 0.50f, durationMillis = 45)
+                }
+            }
+            rule.waitForIdle()
+            assertEquals(expectedTab, HomeLibraryPagerState.activeTab)
+            assertEquals(expectedTab, HomeLibraryPagerState.targetTab)
+            assertEquals(expectedTab.toFloat(), HomeLibraryPagerState.liveFraction, 0.01f)
+            assertFalse(HomeLibraryPagerState.isTracking)
+        }
+    }
+
+    @Test
+    fun pinnedHomeLibraryTopBarStaysPinnedAndProfileTapOpensSettings() {
+        var settingsClicks = 0
+        val headerState = HomeLibraryHeaderState().apply {
+            homeTitle = "Good evening"
+            libraryTitle = "Your Library"
+            homeCollapse = { 0f }
+            libraryCollapse = { 1f }
+        }
+        rule.setContent {
+            val nav = rememberNavController()
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                Box(Modifier.width(360.dp).height(120.dp)) {
+                    PinnedHomeLibraryTopBar(
+                        state = headerState,
+                        navController = nav,
+                        onProfileClick = { settingsClicks++ },
+                    )
+                }
+            }
+        }
+
+        rule.waitForIdle()
+        val initialBarBounds = rule.onNodeWithTag("pinnedTopBar").fetchSemanticsNode().boundsInRoot
+        val initialProfileBounds = rule.onNodeWithTag("pinnedProfileButton").fetchSemanticsNode().boundsInRoot
+
+        for (frac in listOf(0f, 0.5f, 1f)) {
+            rule.runOnUiThread { HomeLibraryPagerState.liveFraction = frac }
+            rule.waitForIdle()
+            val barBounds = rule.onNodeWithTag("pinnedTopBar").fetchSemanticsNode().boundsInRoot
+            val profileBounds = rule.onNodeWithTag("pinnedProfileButton").fetchSemanticsNode().boundsInRoot
+            assertEquals(initialBarBounds.left, barBounds.left, 0.5f)
+            assertEquals(initialBarBounds.right, barBounds.right, 0.5f)
+            assertEquals(initialProfileBounds.left, profileBounds.left, 0.5f)
+            assertEquals(initialProfileBounds.right, profileBounds.right, 0.5f)
+        }
+
+        rule.onNodeWithTag("pinnedProfileButton").performClick()
+        rule.waitForIdle()
+        assertEquals(1, settingsClicks)
+    }
+
+    @Test
+    fun settingsPageDepthPopDirectionIsDeterministic() {
+        assertEquals(0, SettingsPage.Root.depth())
+        assertTrue(SettingsPage.Root.depth() < SettingsPage.Accounts.depth())
+        assertTrue(SettingsPage.Root.depth() < SettingsPage.Display.depth())
+        assertTrue(SettingsPage.Root.depth() < SettingsPage.Playback.depth())
+        assertTrue(SettingsPage.Display.depth() < SettingsPage.Look.depth())
+        assertTrue(SettingsPage.Display.depth() < SettingsPage.Language.depth())
+        assertTrue(SettingsPage.Playback.depth() < SettingsPage.StreamingWifi.depth())
+        assertTrue(SettingsPage.Playback.depth() < SettingsPage.Crossfade.depth())
+        assertTrue(SettingsPage.Downloads.depth() < SettingsPage.DownloadQuality.depth())
     }
 }

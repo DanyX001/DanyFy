@@ -87,9 +87,10 @@ internal fun Modifier.immersiveFrost(
     state: HazeState,
     tint: Color = Immersive.GlassFill.copy(alpha = 0.55f),
     blur: Float = 24f,
+    shape: Shape = androidx.compose.ui.graphics.RectangleShape,
 ): Modifier {
     val page = LocalImmersiveFrostPage.current ?: LocalImmersiveBackdrop.current
-    if (page != null && state === LocalImmersiveHaze.current) return this.immersivePageFrost(page, tint, blur)
+    if (page != null && state === LocalImmersiveHaze.current) return this.immersivePageFrost(page, tint, blur, shape)
     return hazeFrost(state, tint, blur)
 }
 
@@ -138,6 +139,6 @@ internal fun Modifier.immersiveGlassSurface(
             },
         )
         .clip(shape)
-        .then(if (state != null) Modifier.immersiveFrost(state) else Modifier.background(Immersive.GlassFill))
+        .then(if (state != null) Modifier.immersiveFrost(state, shape = shape) else Modifier.background(Immersive.GlassFill))
         .border(1.dp, Immersive.GlassEdge, shape)
 }

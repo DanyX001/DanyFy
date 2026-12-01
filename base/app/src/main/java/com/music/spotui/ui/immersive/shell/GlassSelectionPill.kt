@@ -59,7 +59,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 
 /** How much taller than the bar the pill stands while it is lifted. */
-internal val PILL_GROW_HEIGHT = 4.dp
+internal val PILL_GROW_HEIGHT = 6.dp
 
 /**
  * The selection pill's physics, owned by the tab bar and handed to whichever
@@ -651,8 +651,8 @@ internal fun GlassSelectionPill(
     )
 }
 
-private val LENS_HEIGHT = 10.dp
-private val LENS_AMOUNT = 11.dp
+private val LENS_HEIGHT = 12.dp
+private val LENS_AMOUNT = 13.dp
 
 private val PILL_SHADOW = Shadow(
     radius = 12.dp,

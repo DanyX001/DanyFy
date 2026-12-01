@@ -92,7 +92,7 @@ private val BarControlSizeMinimized = 38.dp
 val LocalBarControlSize = compositionLocalOf { BarControlSize }
 
 @Composable
-private fun rememberBarControlSize(): Dp {
+internal fun rememberBarControlSize(): Dp {
     val minimized = LocalImmersiveChrome.current?.minimized == true
     val size by animateDpAsState(
         targetValue = if (minimized) BarControlSizeMinimized else BarControlSize,

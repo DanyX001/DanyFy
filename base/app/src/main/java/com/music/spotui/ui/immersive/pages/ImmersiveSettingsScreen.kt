@@ -57,6 +57,8 @@ import com.music.spotui.ui.navigation.SwipeBackState
 import com.music.spotui.ui.navigation.swipeBackEdgeShadow
 import com.music.spotui.ui.navigation.swipeBackScrim
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
@@ -91,7 +93,20 @@ import com.music.spotui.ui.screens.shareDiagnosticReport
 import kotlinx.coroutines.launch
 
 /** Where the Immersive Settings are: the list of categories, one category, or a choice inside it. */
-private enum class SettingsPage { Root, Playback, Sources, Lyrics, StreamingWifi, StreamingCell, Crossfade, Downloads, DownloadQuality, Storage, Data, Display, Look, Rotation, Language, LyricsLanguage, App, Accounts, Library }
+internal enum class SettingsPage { Root, Playback, Sources, Lyrics, StreamingWifi, StreamingCell, Crossfade, Downloads, DownloadQuality, Storage, Data, Display, Look, Rotation, Language, LyricsLanguage, App, Accounts, Library }
+
+internal fun SettingsPage.depth(): Int = when (this) {
+    SettingsPage.Root -> 0
+    SettingsPage.StreamingWifi,
+    SettingsPage.StreamingCell,
+    SettingsPage.Crossfade,
+    SettingsPage.DownloadQuality,
+    SettingsPage.Look,
+    SettingsPage.Rotation,
+    SettingsPage.Language,
+    SettingsPage.LyricsLanguage -> 2
+    else -> 1
+}
 
 private val StreamingChoices = listOf(
     Triple(StreamingQuality.AUTO, R.string.quality_streaming_auto, R.string.quality_streaming_auto_detail),
@@ -128,19 +143,17 @@ fun ImmersiveSettingsScreen(navController: NavController) {
     ) { mutableStateListOf<SettingsPage>() }
     val page = stack.lastOrNull() ?: SettingsPage.Root
     val reduce = rememberReduceMotion()
-    var pushing by remember { mutableStateOf(true) }
     val transitionState = remember { SeekableTransitionState(page) }
     val transition = rememberTransition(transitionState, label = "settingsPages")
     var inPredictiveBack by remember { mutableStateOf(false) }
     var predictiveProgress by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(page) {
+    LaunchedEffect(page, inPredictiveBack) {
         if (!inPredictiveBack && transitionState.currentState != page) {
-            transitionState.animateTo(page)
+            if (reduce) transitionState.snapTo(page) else transitionState.animateTo(page)
         }
     }
     PredictiveBackHandler(enabled = stack.isNotEmpty()) { backEvents ->
         val prevPage = if (stack.size >= 2) stack[stack.size - 2] else SettingsPage.Root
-        pushing = false
         inPredictiveBack = true
         predictiveProgress = 0f
         try {
@@ -148,28 +161,32 @@ fun ImmersiveSettingsScreen(navController: NavController) {
                 predictiveProgress = ev.progress
                 transitionState.seekTo(ev.progress, prevPage)
             }
-            inPredictiveBack = false
-            predictiveProgress = 0f
-            if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
-            transitionState.snapTo(prevPage)
+            withContext(NonCancellable) {
+                if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
+                transitionState.snapTo(prevPage)
+                inPredictiveBack = false
+                predictiveProgress = 0f
+            }
         } catch (c: CancellationException) {
-            inPredictiveBack = false
-            predictiveProgress = 0f
-            transitionState.animateTo(page)
+            withContext(NonCancellable) {
+                if (reduce) transitionState.snapTo(page) else transitionState.animateTo(page)
+                inPredictiveBack = false
+                predictiveProgress = 0f
+            }
             throw c
         }
     }
     val pop: () -> Unit = {
-        pushing = false
         if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
     }
-    val open: (SettingsPage) -> Unit = { pushing = true; stack += it }
+    val open: (SettingsPage) -> Unit = { stack += it }
     val back: () -> Unit = { if (stack.isNotEmpty()) pop() else navController.popBackStack() }
     transition.AnimatedContent(
         transitionSpec = {
+            val isPop = targetState.depth() < initialState.depth()
             when {
                 reduce -> fadeIn(tween(com.music.spotui.ui.immersive.motion.ImmersiveMotion.FADE_MS)) togetherWith fadeOut(tween(com.music.spotui.ui.immersive.motion.ImmersiveMotion.FADE_MS))
-                !pushing -> {
+                isPop -> {
                     val easing = if (SwipeBackState.interactive || inPredictiveBack) LinearEasing else FastOutSlowInEasing
                     ((slideInHorizontally(tween(com.music.spotui.ui.immersive.motion.ImmersiveMotion.MEDIUM_MS, easing = easing)) { -it / 3 }) togetherWith
                         (slideOutHorizontally(tween(com.music.spotui.ui.immersive.motion.ImmersiveMotion.MEDIUM_MS, easing = easing)) { it }))
@@ -183,14 +200,15 @@ fun ImmersiveSettingsScreen(navController: NavController) {
         },
     ) { p ->
         val scope = this
-        val popActive: () -> Boolean = { !reduce && !pushing && (SwipeBackState.interactive || inPredictiveBack) }
+        val isPopping = transition.targetState.depth() < transition.currentState.depth() || inPredictiveBack
+        val popActive: () -> Boolean = { !reduce && isPopping && (SwipeBackState.interactive || inPredictiveBack) }
         val isOutgoing: () -> Boolean = { popActive() && scope.transition.currentState == EnterExitState.Visible && scope.transition.targetState == EnterExitState.PostExit }
         val isIncoming: () -> Boolean = { popActive() && scope.transition.currentState == EnterExitState.PreEnter && scope.transition.targetState == EnterExitState.Visible }
         val zIndex: () -> Float = {
             when {
                 isOutgoing() -> 1f
                 isIncoming() -> 0f
-                pushing && scope.transition.currentState == EnterExitState.PreEnter && scope.transition.targetState == EnterExitState.Visible -> 1f
+                !isPopping && scope.transition.currentState == EnterExitState.PreEnter && scope.transition.targetState == EnterExitState.Visible -> 1f
                 else -> 0f
             }
         }

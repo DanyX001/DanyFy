@@ -242,9 +242,9 @@ private fun ExpandedTabs(
     val coroutineScope = rememberCoroutineScope()
     val pill = remember { GlassPillMotion(coroutineScope, selectedTabIndex.coerceAtLeast(0)) }
     pill.reduceMotion = reduceMotion
-    // With Liquid Glass on, the lifted pill is a lens refracting the bar's glass and its tabs
-    // (recorded below); without it, the plain lifted pill carries the whole motion.
-    val page = LocalImmersiveBackdrop.current
+    // With Liquid Glass or live page Frost on, the lifted pill is a lens refracting the bar's glass
+    // and its tabs (recorded below); otherwise, SmoothSelectionPill carries the whole motion.
+    val page = LocalImmersiveBackdrop.current ?: LocalImmersiveFrostPage.current
     val glassPill = page != null
     val barGlass = rememberLayerBackdrop()
     val tabRow = rememberLayerBackdrop()
@@ -285,7 +285,7 @@ private fun ExpandedTabs(
     val liftedHeightPx = rowHeightPx + padTopPx + padBottomPx +
         with(density) { PILL_GROW_HEIGHT.toPx() }
     val liftedWidthPx = if (rowSize.width > 0) {
-        (tabWidthPx + padLeftPx + padRightPx + with(density) { 8.dp.toPx() }).coerceAtMost(rowSize.width * 0.62f)
+        (tabWidthPx + padLeftPx + padRightPx + with(density) { 10.dp.toPx() }).coerceAtMost(rowSize.width * 0.58f)
     } else {
         tabWidthPx
     }
@@ -294,7 +294,7 @@ private fun ExpandedTabs(
     } else {
         restSize
     }
-    val maxOverhangPx = with(density) { 4.dp.toPx() }
+    val maxOverhangPx = with(density) { 5.dp.toPx() }
     val barWidthPx = rowSize.width + padLeftPx + padRightPx
     // Where the pill's centre is in the row, for a position in tab steps.
     val pillCenterInRow: (Float) -> Offset = { position ->
@@ -457,7 +457,7 @@ private fun ExpandedTabs(
         }
         }
 
-        if (showPill && glassActive) {
+        if (showPill && page != null && !pill.isFlat) {
             val placement = Modifier
                 .matchParentSize()
                 .pillPlacement(
@@ -473,7 +473,7 @@ private fun ExpandedTabs(
             GlassSelectionPill(
                 motion = pill,
                 fillColor = colors.indicatorColor,
-                page = page!!,
+                page = page,
                 barGlass = barGlass,
                 tabRow = tabRow,
                 modifier = placement,
