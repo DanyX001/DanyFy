@@ -286,6 +286,7 @@ private fun MinimizedTabPill(selectedTab: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(PILL_SIZE)
+            .floatingStickyDrag(maxOffset = 8.dp, maxStretch = 0.08f)
             .immersiveGlassSurface(CircleShape, interactionSource = source)
             .clickable(
                 interactionSource = source,

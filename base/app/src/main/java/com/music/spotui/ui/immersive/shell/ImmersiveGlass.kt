@@ -119,7 +119,7 @@ val LocalImmersiveBackdrop = compositionLocalOf<LayerBackdrop?> { null }
 
 /** A page recording kept for the lifetime of the calling composition. */
 @Composable
-fun rememberImmersiveBackdrop(): LayerBackdrop = rememberLayerBackdrop()
+fun rememberImmersiveBackdrop(): LayerBackdrop = rememberLayerBackdrop(opaqueBackground = true)
 
 /**
  * Where a glass surface composed under it also records the glass it draws (without rim or

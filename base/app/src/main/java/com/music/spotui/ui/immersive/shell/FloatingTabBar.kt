@@ -344,7 +344,14 @@ private fun ExpandedTabs(
 
     // Unclipped: when Liquid Glass is active, the lifted lens stands slightly past the bar's edges.
     val glassActive = glassPill && !pill.isFlat
-    Box(modifier = modifier) {
+    Box(
+        modifier = modifier.floatingStickyDrag(
+            maxOffset = 6.dp,
+            maxStretch = 0.045f,
+            allowX = false,
+            allowY = true,
+        ),
+    ) {
         // The bar's glass is exported only while the lens is active (zero extra pass at rest/frost).
         CompositionLocalProvider(LocalGlassExport provides if (glassActive) barGlass else null) {
         Box(
@@ -495,6 +502,7 @@ private fun ExpandedStandaloneTab(
         title = standaloneTab.title,
         isStandalone = true,
         modifier = modifier
+            .floatingStickyDrag(maxOffset = 8.dp, maxStretch = 0.08f)
             .background(colors.backgroundColor, shapes.standaloneTabShape)
             .then(tabBarContentModifier())
             .clickable(

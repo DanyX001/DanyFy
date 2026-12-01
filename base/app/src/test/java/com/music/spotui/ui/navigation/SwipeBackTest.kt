@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import com.music.spotui.ui.immersive.shell.FloatingTabBar
 import com.music.spotui.ui.immersive.shell.GlassPillMotion
+import com.music.spotui.ui.immersive.shell.StickyDragMath
+import com.music.spotui.ui.immersive.shell.backdrop.backdrops.LayerBackdrop
+import com.music.spotui.ui.immersive.shell.backdrop.backdrops.rememberLayerBackdrop
+import com.music.spotui.ui.immersive.shell.floatingStickyDrag
+import com.music.spotui.ui.immersive.shell.rememberImmersiveBackdrop
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
@@ -691,5 +697,71 @@ class SwipeBackTest {
         assertTrue(SettingsPage.Playback.depth() < SettingsPage.StreamingWifi.depth())
         assertTrue(SettingsPage.Playback.depth() < SettingsPage.Crossfade.depth())
         assertTrue(SettingsPage.Downloads.depth() < SettingsPage.DownloadQuality.depth())
+    }
+
+    @Test
+    fun layerBackdropOpaqueBackgroundDefaultsToFalseForTransparentOverlays() {
+        lateinit var overlayBackdrop: LayerBackdrop
+        lateinit var pageBackdrop: LayerBackdrop
+        rule.setContent {
+            overlayBackdrop = rememberLayerBackdrop()
+            pageBackdrop = rememberImmersiveBackdrop()
+        }
+        rule.waitForIdle()
+        assertFalse(overlayBackdrop.opaqueBackground)
+        assertTrue(pageBackdrop.opaqueBackground)
+    }
+
+    @Test
+    fun stickyDragMathRubberBandAndDirectionalStretchAreBoundedAndSmooth() {
+        val maxPx = 24f
+        assertEquals(0f, StickyDragMath.rubberBand(0f, maxPx), 0.0001f)
+        val rSmall = StickyDragMath.rubberBand(10f, maxPx)
+        val rBig = StickyDragMath.rubberBand(200f, maxPx)
+        val rNeg = StickyDragMath.rubberBand(-10f, maxPx)
+        assertEquals(-rSmall, rNeg, 0.0001f)
+        assertTrue(rSmall in 0f..maxPx)
+        assertTrue(rBig > rSmall && rBig < maxPx)
+
+        val (restX, restY) = StickyDragMath.stretchScale(0f, 0f, maxPx, 0.08f)
+        assertEquals(1f, restX, 0.0001f)
+        assertEquals(1f, restY, 0.0001f)
+
+        val (horizSx, horizSy) = StickyDragMath.stretchScale(maxPx, 0f, maxPx, 0.08f)
+        assertTrue(horizSx > 1.04f && horizSx <= 1.0801f)
+        assertTrue(horizSy < 1f && horizSy >= 0.9199f)
+
+        val (vertSx, vertSy) = StickyDragMath.stretchScale(0f, -maxPx, maxPx, 0.08f)
+        assertTrue(vertSy > 1.04f && vertSy <= 1.0801f)
+        assertTrue(vertSx < 1f && vertSx >= 0.9199f)
+    }
+
+    @Test
+    fun floatingStickyDragDoesNotConsumeClickEvents() {
+        var clicks = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                Box(
+                    Modifier
+                        .width(120.dp)
+                        .height(56.dp)
+                        .testTag("stickyBtn")
+                        .floatingStickyDrag(maxOffset = 8.dp, maxStretch = 0.08f)
+                        .clickable { clicks++ },
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("stickyBtn").performClick()
+        rule.waitForIdle()
+        assertEquals(1, clicks)
+
+        rule.onNodeWithTag("stickyBtn").performTouchInput {
+            down(center)
+            moveBy(Offset(28f, 12f), delayMillis = 32L)
+            moveBy(Offset(20f, -6f), delayMillis = 32L)
+            up()
+        }
+        rule.waitForIdle()
     }
 }

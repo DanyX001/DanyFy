@@ -67,6 +67,7 @@ import com.music.spotui.ui.immersive.shell.LocalImmersiveBackdrop
 import com.music.spotui.ui.immersive.shell.LocalImmersiveChrome
 import com.music.spotui.ui.immersive.shell.LocalImmersiveFrostPage
 import com.music.spotui.ui.immersive.shell.LocalImmersiveHaze
+import com.music.spotui.ui.immersive.shell.floatingStickyDrag
 import com.music.spotui.ui.immersive.shell.rememberBarControlSize
 import com.music.spotui.ui.look.rememberReduceMotion
 import com.music.spotui.ui.screens.HomeScreen
@@ -388,8 +389,12 @@ internal fun PinnedHomeLibraryTopBar(
                                     icon = ImageVector.vectorResource(R.drawable.ic_friends_big),
                                     contentDescription = stringResource(R.string.friends_title),
                                     onClick = { if (homeInteractive) onFriendsClick() },
+                                    modifier = Modifier.floatingStickyDrag(maxOffset = 5.dp, maxStretch = 0.08f),
                                 )
-                                WhatsNewBell(controlSize) {
+                                WhatsNewBell(
+                                    size = controlSize,
+                                    modifier = Modifier.floatingStickyDrag(maxOffset = 5.dp, maxStretch = 0.08f),
+                                ) {
                                     if (homeInteractive) onWhatsNewClick()
                                 }
                             }
@@ -405,11 +410,13 @@ internal fun PinnedHomeLibraryTopBar(
                                     icon = Icons.Rounded.Add,
                                     contentDescription = stringResource(R.string.create_playlist_content_description),
                                     onClick = { if (!homeInteractive) state.onLibraryCreate() },
+                                    modifier = Modifier.floatingStickyDrag(maxOffset = 5.dp, maxStretch = 0.08f),
                                 )
                                 ImmersiveBarAction(
                                     icon = Icons.Rounded.Search,
                                     contentDescription = stringResource(R.string.library_search_text_hint),
                                     onClick = { if (!homeInteractive) state.onLibraryToggleSearch() },
+                                    modifier = Modifier.floatingStickyDrag(maxOffset = 5.dp, maxStretch = 0.08f),
                                     tint = if (state.librarySearchActive) Immersive.Accent else Immersive.Text,
                                 )
                             }
@@ -418,6 +425,7 @@ internal fun PinnedHomeLibraryTopBar(
                     Box(
                         Modifier
                             .testTag("pinnedProfileButton")
+                            .floatingStickyDrag(maxOffset = 7.dp, maxStretch = 0.08f)
                             .height(ImmersiveHeaderContentHeight)
                             .width(controlSize + 12.dp)
                             .combinedClickable(

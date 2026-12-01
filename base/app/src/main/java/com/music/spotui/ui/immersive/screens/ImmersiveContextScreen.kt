@@ -4,6 +4,7 @@
  */
 package com.music.spotui.ui.immersive.screens
 
+import com.music.spotui.ui.immersive.shell.floatingStickyDrag
 import com.music.spotui.ui.immersive.shell.immersiveGlassSurface
 import com.music.spotui.ui.immersive.sheets.ImmersiveAlertDialog
 import android.widget.Toast
@@ -1107,6 +1108,7 @@ private fun InviteJoinBar(vm: ContextViewModel, p: ContextPageModel, modifier: M
         modifier = modifier
             .fillMaxWidth()
             // Floats over the list: glass, not an opaque card.
+            .floatingStickyDrag(maxOffset = 6.dp, maxStretch = 0.04f)
             .immersiveGlassSurface(RoundedCornerShape(16.dp))
             .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
     ) {

@@ -80,6 +80,7 @@ import com.music.spotui.ui.immersive.components.immersiveHeroCardWidth
 import com.music.spotui.ui.immersive.shell.ImmersiveFloatingHeader
 import com.music.spotui.ui.immersive.shell.ImmersiveHeaderContentHeight
 import com.music.spotui.ui.immersive.shell.LocalBarControlSize
+import com.music.spotui.ui.immersive.shell.floatingStickyDrag
 import com.music.spotui.ui.immersive.shell.immersiveChromeScroll
 import com.music.spotui.ui.immersive.shell.immersiveHeaderContentPadding
 import com.music.spotui.ui.immersive.shell.rememberTopBarCollapse
@@ -216,13 +217,17 @@ fun ImmersiveHomeScreen(navController: NavController) {
                     androidx.compose.ui.graphics.vector.ImageVector.vectorResource(R.drawable.ic_friends_big),
                     contentDescription = stringResource(R.string.friends_title),
                     onClick = { navController.navigate(com.music.spotui.ui.navigation.Routes.Friends.route) },
+                    modifier = Modifier.floatingStickyDrag(maxOffset = 5.dp, maxStretch = 0.08f),
                 )
                 val size = LocalBarControlSize.current
-                WhatsNewBell(size) { navController.navigate(Routes.WhatsNew.route) }
+                WhatsNewBell(size, Modifier.floatingStickyDrag(maxOffset = 5.dp, maxStretch = 0.08f)) {
+                    navController.navigate(Routes.WhatsNew.route)
+                }
                 // Tapping the profile disc opens Settings directly; long-press still opens the profile sheet.
                 @OptIn(ExperimentalFoundationApi::class)
                 Box(
                     Modifier
+                        .floatingStickyDrag(maxOffset = 7.dp, maxStretch = 0.08f)
                         .height(ImmersiveHeaderContentHeight)
                         .width(size + 20.dp)
                         .combinedClickable(
@@ -250,9 +255,13 @@ fun ImmersiveHomeScreen(navController: NavController) {
 
 /** The bell left of the profile disc: opens "What's New". Its tap area is the header's full height, as the disc's is. */
 @Composable
-internal fun WhatsNewBell(size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+internal fun WhatsNewBell(
+    size: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     Box(
-        Modifier
+        modifier
             .height(ImmersiveHeaderContentHeight)
             .width(size)
             .immersiveClickable(onClick = onClick),

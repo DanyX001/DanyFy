@@ -1,9 +1,9 @@
 {
-  "version": "1.0.248",
-  "versionCode": 248,
+  "version": "1.0.249",
+  "versionCode": 249,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.248-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.248-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.248-Universal.apk",
-  "notes": "- Restored Real Liquid Glass Pill (In Both Liquid Glass & Frost Modes): Real refracting lens pill lifts and bends the bar behind it during tab drags and swipes, staying cleanly bounded with frame-1 export sync\n- Fixed Home <-> Library Fast-Flick Desync & Pinned Top Bar: Tabs and selection pill never fall out of sync with the visible screen, and the top bar + profile icon stay pinned while swiping between Home and Library\n- Tap Profile -> Settings: Tapping the profile picture now opens Settings directly (long-press opens the account sheet)\n- Fixed Settings Swipe-Back Direction & Freeze: Cancelled predictive swipe-back in Settings (e.g., Accounts) always animates cleanly without sliding backwards or freezing"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.249-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.249-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.249-Universal.apk",
+  "notes": "- Transparent Liquid Glass Pill Without Black Artifact: Fixed LayerBackdrop drawing an opaque black fill inside the lifted tab lens so the capsule refracts clearly over the frosted/glass bar in both Liquid Glass and Frost modes\n- Magnetic Sticky Drag-Stretch on Floating UI: Every floating clickable pill, button, circle, and the mini player gently rubber-bands and stretches in the direction you hold-and-drag before springing cleanly back with zero lag or tap interference"
 }

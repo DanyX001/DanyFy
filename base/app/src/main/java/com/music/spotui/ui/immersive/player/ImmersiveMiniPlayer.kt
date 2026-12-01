@@ -113,6 +113,7 @@ fun ImmersiveMiniPlayer(modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(MINI_HEIGHT / 2)
     val capsuleSource = remember { MutableInteractionSource() }
     val swipeX = remember { Animatable(0f) }
+    val swipeY = remember { Animatable(0f) }
     val swipeArmed = remember { mutableStateOf(false) }
     val armedScale = animateFloatAsState(
         targetValue = if (swipeArmed.value) 1.02f else 1f,
@@ -133,13 +134,21 @@ fun ImmersiveMiniPlayer(modifier: Modifier = Modifier) {
             .onGloballyPositioned { PlayerSheet.miniTop = it.boundsInWindow().top }
             .graphicsLayer {
                 val dx = swipeX.value
+                val dy = swipeY.value
                 val s = armedScale.value
+                val (sx, sy) = com.music.spotui.ui.immersive.shell.StickyDragMath.stretchScale(
+                    offsetX = dx * 0.45f,
+                    offsetY = dy,
+                    maxPx = 56f,
+                    maxStretch = 0.045f,
+                )
                 translationX = dx * 0.45f
-                scaleX = s
-                scaleY = s
+                translationY = dy
+                scaleX = s * sx
+                scaleY = s * sy
                 alpha = (1f - (abs(dx) / 520f)).coerceIn(0.68f, 1f)
             }
-            .miniPlayerGestures(swipeX, swipeArmed, swipeScope)
+            .miniPlayerGestures(swipeX, swipeY, swipeArmed, swipeScope)
             .immersiveGlassSurface(shape, interactionSource = capsuleSource)
             .clip(shape)
             .clickable(interactionSource = capsuleSource, indication = null) {
@@ -260,11 +269,13 @@ fun ImmersiveMiniPlayer(modifier: Modifier = Modifier) {
  */
 private fun Modifier.miniPlayerGestures(
     dragX: Animatable<Float, AnimationVector1D>,
+    dragY: Animatable<Float, AnimationVector1D>,
     armedState: MutableState<Boolean>,
     scope: CoroutineScope,
 ): Modifier = pointerInput(Unit) {
     val threshold = TRACK_SWIPE_THRESHOLD.toPx()
     val disarmThreshold = threshold * 0.85f
+    val maxStickyYPx = 10.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         val slopped = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
@@ -273,8 +284,24 @@ private fun Modifier.miniPlayerGestures(
             if (moved.y < 0f) {
                 Haptics.light()
                 PlayerSheet.show()
+                drag(slopped.id) { it.consume() }
+                return@awaitEachGesture
             }
-            drag(slopped.id) { it.consume() }
+            var draggedY = moved.y
+            scope.launch {
+                dragY.snapTo(com.music.spotui.ui.immersive.shell.StickyDragMath.rubberBand(draggedY, maxStickyYPx))
+            }
+            try {
+                drag(slopped.id) { change ->
+                    draggedY += change.positionChange().y
+                    change.consume()
+                    scope.launch {
+                        dragY.snapTo(com.music.spotui.ui.immersive.shell.StickyDragMath.rubberBand(draggedY, maxStickyYPx))
+                    }
+                }
+            } finally {
+                scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.60f, stiffness = 420f)) }
+            }
             return@awaitEachGesture
         }
         var dragged = moved.x

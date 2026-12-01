@@ -49,17 +49,19 @@ val LocalBackdropSourceZIndex = androidx.compose.runtime.staticCompositionLocalO
 @Composable
 fun rememberLayerBackdrop(
     graphicsLayer: GraphicsLayer = rememberGraphicsLayer(),
+    opaqueBackground: Boolean = false,
     onDraw: ContentDrawScope.() -> Unit = DefaultOnDraw
 ): LayerBackdrop {
-    return remember(graphicsLayer, onDraw) {
-        LayerBackdrop(graphicsLayer, onDraw)
+    return remember(graphicsLayer, onDraw, opaqueBackground) {
+        LayerBackdrop(graphicsLayer, onDraw, opaqueBackground)
     }
 }
 
 @Stable
 class LayerBackdrop internal constructor(
     val graphicsLayer: GraphicsLayer,
-    internal val onDraw: ContentDrawScope.() -> Unit
+    internal val onDraw: ContentDrawScope.() -> Unit,
+    internal val opaqueBackground: Boolean = false
 ) : Backdrop {
 
     override val isCoordinatesDependent: Boolean = true
@@ -160,7 +162,7 @@ class LayerBackdrop internal constructor(
             val layerSize = androidx.compose.ui.geometry.Size(layer.size.width.toFloat(), layer.size.height.toFloat())
             withTransform({ translate(-o.x, -o.y) }) {
                 if (a >= 1f) {
-                    drawRect(color = Immersive.Page, size = layerSize)
+                    if (opaqueBackground) drawRect(color = Immersive.Page, size = layerSize)
                     drawLayer(layer)
                 } else {
                     drawContext.canvas.let { canvas ->
@@ -169,7 +171,7 @@ class LayerBackdrop internal constructor(
                             androidx.compose.ui.geometry.Rect(Offset.Zero, layerSize),
                             androidx.compose.ui.graphics.Paint().apply { alpha = a },
                         )
-                        drawRect(color = Immersive.Page, size = layerSize)
+                        if (opaqueBackground) drawRect(color = Immersive.Page, size = layerSize)
                         drawLayer(layer)
                         canvas.restore()
                     }
@@ -182,7 +184,7 @@ class LayerBackdrop internal constructor(
             val o = offsetOf(c)
             val layerSize = androidx.compose.ui.geometry.Size(layer.size.width.toFloat(), layer.size.height.toFloat())
             withTransform({ translate(-o.x, -o.y) }) {
-                drawRect(color = Immersive.Page, size = layerSize)
+                if (opaqueBackground) drawRect(color = Immersive.Page, size = layerSize)
                 drawLayer(layer)
             }
         }
