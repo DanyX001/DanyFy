@@ -255,6 +255,8 @@ private class DrawBackdropNode(
 
     private var padding by mutableFloatStateOf(0f)
 
+    private val exportClipPath = androidx.compose.ui.graphics.Path()
+
     private val recordBackdropBlock: (DrawScope.() -> Unit) = {
         val canvas = drawContext.canvas
         val padding = padding
@@ -353,10 +355,9 @@ private class DrawBackdropNode(
             recordLayer(this@DrawBackdropNode, layer) {
                 // Inside the surface's own shape, as on screen: a lens lifted past the bar's edge
                 // would otherwise show the blur's padding as a square of glass around it.
-                val clip = androidx.compose.ui.graphics.Path().apply {
-                    addOutline(shapeProvider.shape.createOutline(size, layoutDirection, this@recordLayer))
-                }
-                clipPath(clip) {
+                exportClipPath.rewind()
+                exportClipPath.addOutline(shapeProvider.shape.createOutline(size, layoutDirection, this@recordLayer))
+                clipPath(exportClipPath) {
                     onDrawBehind?.invoke(this)
                     drawRecordedBackdrop()
                     onDrawSurface?.invoke(this)

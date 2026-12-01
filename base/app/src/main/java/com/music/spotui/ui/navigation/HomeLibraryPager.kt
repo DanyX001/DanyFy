@@ -10,6 +10,7 @@ import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -40,6 +41,7 @@ internal object HomeLibraryPagerState {
     var activeTab by mutableIntStateOf(PAGE_HOME)
     var liveFraction by mutableFloatStateOf(0f)
     var isDragging by mutableStateOf(false)
+    var isTracking by mutableStateOf(false)
     var targetTab by mutableIntStateOf(PAGE_HOME)
 
     internal val requests = MutableSharedFlow<Pair<Int, Boolean>>(
@@ -49,16 +51,24 @@ internal object HomeLibraryPagerState {
 
     fun select(page: Int, animate: Boolean) {
         val clamped = page.coerceIn(PAGE_HOME, PAGE_LIBRARY)
+        isDragging = false
+        isTracking = false
         activeTab = clamped
         targetTab = clamped
         if (!animate) liveFraction = clamped.toFloat()
         requests.tryEmit(clamped to animate)
     }
 
+    fun clearInteraction() {
+        isDragging = false
+        isTracking = false
+    }
+
     fun reset() {
         activeTab = PAGE_HOME
         liveFraction = 0f
         isDragging = false
+        isTracking = false
         targetTab = PAGE_HOME
     }
 }
@@ -97,6 +107,10 @@ internal fun HomeLibraryPagerHost(
     val reduceMotion = rememberReduceMotion()
     val chrome = LocalImmersiveChrome.current
     val backdrop = LocalImmersiveBackdrop.current ?: LocalImmersiveFrostPage.current
+
+    DisposableEffect(Unit) {
+        onDispose { HomeLibraryPagerState.clearInteraction() }
+    }
 
     BackHandler(enabled = pagerState.currentPage == HomeLibraryPagerState.PAGE_LIBRARY) {
         HomeLibraryPagerState.activeTab = HomeLibraryPagerState.PAGE_HOME
@@ -137,16 +151,20 @@ internal fun HomeLibraryPagerHost(
             when (interaction) {
                 is DragInteraction.Start -> {
                     HomeLibraryPagerState.isDragging = true
+                    HomeLibraryPagerState.isTracking = true
                     chrome?.expand()
                 }
                 is DragInteraction.Stop, is DragInteraction.Cancel -> {
-                    val dest = pagerState.targetPage.coerceIn(
-                        HomeLibraryPagerState.PAGE_HOME,
-                        HomeLibraryPagerState.PAGE_LIBRARY,
-                    )
-                    HomeLibraryPagerState.targetTab = dest
-                    HomeLibraryPagerState.activeTab = dest
                     HomeLibraryPagerState.isDragging = false
+                    if (!pagerState.isScrollInProgress) {
+                        val dest = pagerState.currentPage.coerceIn(
+                            HomeLibraryPagerState.PAGE_HOME,
+                            HomeLibraryPagerState.PAGE_LIBRARY,
+                        )
+                        HomeLibraryPagerState.targetTab = dest
+                        HomeLibraryPagerState.activeTab = dest
+                        HomeLibraryPagerState.isTracking = false
+                    }
                 }
             }
         }
@@ -159,8 +177,11 @@ internal fun HomeLibraryPagerHost(
             val fraction = (page + offset).coerceIn(0f, 1f)
             HomeLibraryPagerState.liveFraction = fraction
             if (!scrolling && !HomeLibraryPagerState.isDragging) {
-                HomeLibraryPagerState.activeTab = page
                 HomeLibraryPagerState.targetTab = page
+                HomeLibraryPagerState.activeTab = page
+                if (HomeLibraryPagerState.isTracking) {
+                    HomeLibraryPagerState.isTracking = false
+                }
             }
             if (scrolling) {
                 backdrop?.requestRefresh(scope)
@@ -175,6 +196,7 @@ internal fun HomeLibraryPagerHost(
             state = pagerState,
             pagerSnapDistance = PagerSnapDistance.atMost(1),
             snapPositionalThreshold = 0.25f,
+            snapAnimationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f),
         ),
         modifier = modifier.fillMaxSize(),
     ) { page ->

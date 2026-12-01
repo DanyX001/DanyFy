@@ -1,9 +1,9 @@
 {
-  "version": "1.0.246",
-  "versionCode": 246,
+  "version": "1.0.247",
+  "versionCode": 247,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.246-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.246-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.246-Universal.apk",
-  "notes": "- Live Side-by-Side Home <-> Library Pager: Swiping horizontally between Home and Library now uses a live side-by-side HorizontalPager so you see the other screen sliding in under your finger in real time\n- Live Liquid Glass Selection Pill Tracking: The bottom floating tab pill lifts, refracts, ticks subtly across the midpoint, and glides live between Home and Library 1:1 with your finger while keeping background blur locked to both pages"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.247-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.247-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.247-Universal.apk",
+  "notes": "- Clean & Smooth Liquid Glass Tab Pill: Fixed fast-flick backward snap, eliminated duplicate overlapping Frost pill, kept lifted pill cleanly bounded inside the tab bar, removed per-frame Path/ArrayList allocations, eliminated mid-swipe recomposition churn, and disabled 7-tap dispersion for sharp, 60fps+ tab switching"
 }

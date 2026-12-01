@@ -5,6 +5,8 @@
  */
 package com.music.spotui.ui.immersive.shell
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -21,6 +23,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -167,17 +170,17 @@ internal fun TabBarContent(
     modifier: Modifier,
 ) {
     // Held for the same reason the content lambda below is keyed: it is captured once per key.
-    val currentOnTabClick by androidx.compose.runtime.rememberUpdatedState(onTabClick)
+    val currentOnTabClick by rememberUpdatedState(onTabClick)
     val pillShape = remember { RoundedCornerShape(percent = 50) }
     val reduceMotion = rememberReduceMotion()
 
     // A factory, not a value: each of the two surfaces gets its own glass modifier.
     val glassSurface: @Composable () -> Modifier = { Modifier.immersiveGlassSurface(pillShape) }
     val inHomeLibrary = selectedTab == Routes.Home.route || selectedTab == Routes.Library.route
-    val pagerDragging = inHomeLibrary && com.music.spotui.ui.navigation.HomeLibraryPagerState.isDragging
+    val pagerTracking = inHomeLibrary && com.music.spotui.ui.navigation.HomeLibraryPagerState.isTracking
     val displayTab by remember(selectedTab, inHomeLibrary) {
         derivedStateOf {
-            if (inHomeLibrary && com.music.spotui.ui.navigation.HomeLibraryPagerState.isDragging) {
+            if (inHomeLibrary && com.music.spotui.ui.navigation.HomeLibraryPagerState.isTracking) {
                 if (com.music.spotui.ui.navigation.HomeLibraryPagerState.liveFraction >= 0.5f) Routes.Library.route
                 else Routes.Home.route
             } else {
@@ -185,6 +188,8 @@ internal fun TabBarContent(
             }
         }
     }
+    val currentDisplayTab by rememberUpdatedState(displayTab)
+    val currentSelectedTab by rememberUpdatedState(selectedTab)
 
     Box(modifier = modifier, contentAlignment = Alignment.BottomCenter) {
         FloatingTabBar(
@@ -200,18 +205,29 @@ internal fun TabBarContent(
                 tabExpandedContentPadding = PaddingValues(vertical = TAB_VERTICAL_PADDING),
             ),
             reduceMotion = reduceMotion,
-            contentKey = displayTab,
-            externalDragActive = pagerDragging,
+            contentKey = Unit,
+            externalDragActive = pagerTracking,
             externalDragPosition = { com.music.spotui.ui.navigation.HomeLibraryPagerState.liveFraction },
             externalTargetIndex = { com.music.spotui.ui.navigation.HomeLibraryPagerState.targetTab },
         ) {
             // Search is the odd one out: a circle of its own beside the pill.
             listOf(Routes.Home, Routes.Library).forEach { item ->
-                val tint = if (displayTab == item.route) Immersive.Accent else Immersive.Text.copy(alpha = 0.65f)
                 tab(
                     key = item.route,
-                    icon = { TabIcon(item, tint) },
+                    icon = {
+                        val tint by animateColorAsState(
+                            targetValue = if (currentDisplayTab == item.route) Immersive.Accent else Immersive.Text.copy(alpha = 0.65f),
+                            animationSpec = tween(durationMillis = 110),
+                            label = "tabIconTint",
+                        )
+                        TabIcon(item, tint)
+                    },
                     title = {
+                        val tint by animateColorAsState(
+                            targetValue = if (currentDisplayTab == item.route) Immersive.Accent else Immersive.Text.copy(alpha = 0.65f),
+                            animationSpec = tween(durationMillis = 110),
+                            label = "tabLabelTint",
+                        )
                         Text(
                             text = tabLabel(item),
                             style = TabLabel,
@@ -230,10 +246,12 @@ internal fun TabBarContent(
             standaloneTab(
                 key = Routes.Search.route,
                 icon = {
-                    TabIcon(
-                        Routes.Search,
-                        if (selectedTab == Routes.Search.route) Immersive.Accent else Immersive.Text.copy(alpha = 0.65f),
+                    val tint by animateColorAsState(
+                        targetValue = if (currentSelectedTab == Routes.Search.route) Immersive.Accent else Immersive.Text.copy(alpha = 0.65f),
+                        animationSpec = tween(durationMillis = 110),
+                        label = "searchTabTint",
                     )
+                    TabIcon(Routes.Search, tint)
                 },
                 onClick = { currentOnTabClick(Routes.Search) },
             )

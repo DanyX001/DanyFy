@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawOutline
@@ -58,7 +59,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 
 /** How much taller than the bar the pill stands while it is lifted. */
-internal val PILL_GROW_HEIGHT = 9.dp
+internal val PILL_GROW_HEIGHT = 4.dp
 
 /**
  * The selection pill's physics, owned by the tab bar and handed to whichever
@@ -212,9 +213,14 @@ internal class GlassPillMotion(
         start()
     }
 
-    /** The finger is over [position] tab steps. */
-    fun dragTo(position: Float) {
-        if (dragging) dragTarget = position.toDouble()
+    /** The finger or external pager is over [position] tab steps. */
+    fun dragTo(position: Float, immediate: Boolean = false) {
+        if (!dragging) return
+        dragTarget = position.toDouble()
+        if (immediate || reduceMotion) {
+            dragFollow = dragTarget
+            this.position = dragFollow.toFloat()
+        }
     }
 
     /**
@@ -366,10 +372,10 @@ internal class GlassPillMotion(
         const val TRAVEL_STIFFNESS = 280.0
         const val TRAVEL_DAMPING = 31.4
 
-        /** Damping ratio 0.6 across, 0.7 down, so width overshoots a shade further. */
+        /** Damping ratio ~0.85, preventing oversized overshoot or undersizing on landing. */
         const val LIFT_STIFFNESS = 250.0
-        const val LIFT_DAMPING_X = 19.0
-        const val LIFT_DAMPING_Y = 22.1
+        const val LIFT_DAMPING_X = 27.0
+        const val LIFT_DAMPING_Y = 27.0
 
         /** Critically damped and four times as stiff: the glass is on long before the size settles. */
         const val MATERIAL_STIFFNESS = 1000.0
@@ -378,7 +384,7 @@ internal class GlassPillMotion(
         const val HANDOVER_START = 0.92
         const val HANDOVER_TAU = 0.09
         const val GLASS_RETURN_TAU = 0.05
-        const val FOLLOW_TAU = 0.05
+        const val FOLLOW_TAU = 0.022
         const val SIGN_TAU = 0.25
 
         /** Semi-implicit Euler in 1/240 s substeps, so a long frame cannot blow it up. */
@@ -424,28 +430,43 @@ internal class GlassPillMotion(
  * single noisy frame cannot flick it. Tuned in dp/s².
  */
 private class PillSquashModel {
-    private val history = ArrayList<Pair<Double, Double>>()
+    private val xs = DoubleArray(CAPACITY)
+    private val ts = DoubleArray(CAPACITY)
+    private var head = 0
+    private var count = 0
     var isTracking = false
         private set
     private var value = 0.0
 
     fun start() {
-        history.clear()
+        head = 0
+        count = 0
         value = 0.0
         isTracking = true
     }
 
     fun stop() {
         isTracking = false
-        history.clear()
+        head = 0
+        count = 0
         value = 0.0
     }
 
     fun track(x: Double, now: Double, dt: Double): Double {
         if (!isTracking) return value
-        history.add(x to now)
+        if (count == CAPACITY) {
+            head = (head + 1) % CAPACITY
+            count--
+        }
+        val tail = (head + count) % CAPACITY
+        xs[tail] = x
+        ts[tail] = now
+        count++
         val cutoff = now - SAMPLE_WINDOW
-        history.removeAll { it.second < cutoff }
+        while (count > 0 && ts[head] < cutoff) {
+            head = (head + 1) % CAPACITY
+            count--
+        }
         val raw = (averageAcceleration() * SENSITIVITY).coerceIn(-MAX_DEFORMATION, MAX_DEFORMATION)
         val ease = (dt / RESPONSE_TIME).coerceIn(0.0, 1.0)
         value += (raw - value) * ease
@@ -453,34 +474,40 @@ private class PillSquashModel {
     }
 
     private fun averageAcceleration(): Double {
-        if (history.size < 3) return 0.0
-        val velocities = ArrayList<Pair<Double, Double>>(history.size)
-        for (i in 1 until history.size) {
-            val dt = history[i].second - history[i - 1].second
-            if (dt <= 0) continue
-            velocities.add(
-                (history[i].first - history[i - 1].first) / dt to
-                    (history[i].second + history[i - 1].second) / 2,
-            )
-        }
-        if (velocities.size < 2) return 0.0
+        if (count < 3) return 0.0
         var total = 0.0
-        var count = 0
-        for (i in 1 until velocities.size) {
-            val dt = velocities[i].second - velocities[i - 1].second
-            if (dt <= 0) continue
-            total += (velocities[i].first - velocities[i - 1].first) / dt
-            count++
+        var accelCount = 0
+        var hasPrev = false
+        var prevVel = 0.0
+        var prevTMid = 0.0
+        for (i in 1 until count) {
+            val prevIdx = (head + i - 1) % CAPACITY
+            val currIdx = (head + i) % CAPACITY
+            val dt1 = ts[currIdx] - ts[prevIdx]
+            if (dt1 <= 0.0) continue
+            val vel = (xs[currIdx] - xs[prevIdx]) / dt1
+            val tMid = (ts[currIdx] + ts[prevIdx]) * 0.5
+            if (hasPrev) {
+                val dtV = tMid - prevTMid
+                if (dtV > 0.0) {
+                    total += (vel - prevVel) / dtV
+                    accelCount++
+                }
+            }
+            hasPrev = true
+            prevVel = vel
+            prevTMid = tMid
         }
-        return if (count == 0) 0.0 else total / count
+        return if (accelCount == 0) 0.0 else total / accelCount
     }
 
     private companion object {
+        const val CAPACITY = 32
         const val SAMPLE_WINDOW = 0.3
         const val SENSITIVITY = 0.00007
 
-        /** ±12 %: the pill travels inside the bar, and more would climb out of it. */
-        const val MAX_DEFORMATION = 0.12
+        /** ±5 % subtle deformation so the pill stays clean inside the bar. */
+        const val MAX_DEFORMATION = 0.05
         const val RESPONSE_TIME = 0.18
     }
 }
@@ -503,47 +530,63 @@ internal fun Modifier.pillPlacement(center: () -> Offset, size: () -> Size): Mod
         }
     }
 
-/** The flat pill: a fill and nothing else. */
-@Composable
-internal fun FlatSelectionPill(
-    color: Color,
-    modifier: Modifier,
-) {
-    val shape = remember { RoundedCornerShape(percent = 50) }
-    Box(modifier.background(color, shape))
-}
-
 /**
- * The lifted pill: the selection fill gives way to a brighter body with a rim and a contact
- * shadow while the pill is picked up, drawn above the bar and free to stand past its edges.
- *
- * Stands in for BitChord's refracting lens (it needs a recorded backdrop that Myspoti does not
- * have). The rim and the shadow are the first things shed on landing, and at the end of that the
- * body is exactly the [fillColor], which is what [FlatSelectionPill] under the tabs draws.
+ * GPU-friendly selection pill rendered behind the tab icons/labels: measured once at static
+ * ([pillWidthPx], [pillHeightPx]) and moved smoothly in the draw/layer phase via [graphicsLayer],
+ * with a clean specular edge when [interactiveLift] is enabled (Frost mode).
  */
 @Composable
-internal fun LiftedSelectionPill(
+internal fun SmoothSelectionPill(
     motion: GlassPillMotion,
     fillColor: Color,
-    modifier: Modifier,
+    pillWidthPx: Float,
+    pillHeightPx: Float,
+    centerX: () -> Float,
+    interactiveLift: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val shape = remember { RoundedCornerShape(percent = 50) }
     val liftedBody = remember(fillColor) { Color.White.copy(alpha = LIFTED_BODY_ALPHA) }
+    val w = pillWidthPx.roundToInt().coerceAtLeast(1)
+    val h = pillHeightPx.roundToInt().coerceAtLeast(1)
     Box(
         modifier
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(Constraints.fixed(w, h))
+                layout(constraints.minWidth, constraints.minHeight) {
+                    placeable.place(0, 0)
+                }
+            }
             .graphicsLayer {
-                val rim = motion.material * rimOf(motion.glassPresence)
-                shadowElevation = rim * LIFTED_SHADOW.toPx()
-                this.shape = shape
-                clip = false
+                translationX = centerX() - pillWidthPx / 2f
+                if (interactiveLift) {
+                    scaleX = (1f + motion.liftX * 0.025f + motion.deviation).coerceIn(0.96f, 1.06f)
+                    scaleY = (1f + motion.liftY * 0.03f - motion.deviation).coerceIn(0.95f, 1.06f)
+                } else {
+                    scaleX = 1f
+                    scaleY = 1f
+                }
             }
             .drawBehind {
                 val outline = shape.createOutline(size, layoutDirection, this)
-                val body = lerp(fillColor, liftedBody, motion.material)
-                drawOutline(outline, color = body)
-                val rim = motion.material * rimOf(motion.glassPresence)
-                if (rim > 0f) {
-                    drawOutline(outline, color = Color.White.copy(alpha = LIFTED_RIM_ALPHA * rim), style = Stroke(1.dp.toPx()))
+                if (interactiveLift) {
+                    val body = lerp(fillColor, liftedBody, motion.material)
+                    drawOutline(outline, color = body)
+                    val rim = motion.material * rimOf(motion.glassPresence)
+                    if (rim > 0.01f) {
+                        drawOutline(
+                            outline,
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.36f * rim),
+                                    Color.White.copy(alpha = 0.08f * rim),
+                                ),
+                            ),
+                            style = Stroke(0.75.dp.toPx()),
+                        )
+                    }
+                } else {
+                    drawOutline(outline, color = fillColor)
                 }
             },
     )
@@ -552,9 +595,7 @@ internal fun LiftedSelectionPill(
 /** The rim and its shadow are gone by the time the hand-off is 55% through. */
 private fun rimOf(presence: Float): Float = ((presence - 0.45f) / 0.55f).coerceIn(0f, 1f)
 
-private val LIFTED_SHADOW = 10.dp
 private const val LIFTED_BODY_ALPHA = 0.20f
-private const val LIFTED_RIM_ALPHA = 0.38f
 
 /**
  * The lifted pill with Liquid Glass on (BitChord's GlassSelectionPill): a lens over the tab bar
@@ -564,7 +605,7 @@ private const val LIFTED_RIM_ALPHA = 0.38f
  * Clear while it is lifted (the selection fill fades out as the material comes on and back in as
  * it goes), with a rim and a contact shadow that are the first things shed on landing, and
  * refraction that eases out behind them. At the end of that it is drawing the bar, the fill and
- * the tabs with no lens, which is exactly what [FlatSelectionPill] under the tabs draws.
+ * the tabs with no lens, which is the same picture [SmoothSelectionPill] draws under the tabs.
  */
 @Composable
 internal fun GlassSelectionPill(
@@ -587,11 +628,15 @@ internal fun GlassSelectionPill(
             shape = { shape },
             effects = {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    lens(
-                        refractionHeight = LENS_HEIGHT.toPx() * motion.glassPresence,
-                        refractionAmount = LENS_AMOUNT.toPx() * motion.material,
-                        chromaticAberration = true,
-                    )
+                    val h = LENS_HEIGHT.toPx() * motion.glassPresence
+                    val a = LENS_AMOUNT.toPx() * motion.material
+                    if (h > 0.5f && a > 0.5f) {
+                        lens(
+                            refractionHeight = h,
+                            refractionAmount = a,
+                            chromaticAberration = false,
+                        )
+                    }
                 }
             },
             highlight = {
@@ -606,8 +651,8 @@ internal fun GlassSelectionPill(
     )
 }
 
-private val LENS_HEIGHT = 12.dp
-private val LENS_AMOUNT = 14.dp
+private val LENS_HEIGHT = 10.dp
+private val LENS_AMOUNT = 11.dp
 
 private val PILL_SHADOW = Shadow(
     radius = 12.dp,

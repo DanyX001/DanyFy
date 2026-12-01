@@ -274,20 +274,28 @@ private fun ExpandedTabs(
     pill.stepDp = tabStepPx / density.density
 
     // The pill rests in its tab's cell and lifts to stand [PILL_GROW_HEIGHT]
-    // taller than the whole bar, keeping the cell's proportions as it grows.
+    // taller than the whole bar, staying bounded inside the bar width even with 2 wide tabs.
     val contentPadding = sizes.tabBarContentPadding
     val padLeftPx = with(density) { contentPadding.calculateLeftPadding(layoutDirection).toPx() }
+    val padRightPx = with(density) { contentPadding.calculateRightPadding(layoutDirection).toPx() }
     val padTopPx = with(density) { contentPadding.calculateTopPadding().toPx() }
     val padBottomPx = with(density) { contentPadding.calculateBottomPadding().toPx() }
     val rowHeightPx = rowSize.height.toFloat()
     val restSize = Size(tabWidthPx, rowHeightPx)
     val liftedHeightPx = rowHeightPx + padTopPx + padBottomPx +
         with(density) { PILL_GROW_HEIGHT.toPx() }
+    val liftedWidthPx = if (rowSize.width > 0) {
+        (tabWidthPx + padLeftPx + padRightPx + with(density) { 8.dp.toPx() }).coerceAtMost(rowSize.width * 0.62f)
+    } else {
+        tabWidthPx
+    }
     val liftedSize = if (rowHeightPx > 0f) {
-        Size(liftedHeightPx * tabWidthPx / rowHeightPx, liftedHeightPx)
+        Size(liftedWidthPx, liftedHeightPx)
     } else {
         restSize
     }
+    val maxOverhangPx = with(density) { 4.dp.toPx() }
+    val barWidthPx = rowSize.width + padLeftPx + padRightPx
     // Where the pill's centre is in the row, for a position in tab steps.
     val pillCenterInRow: (Float) -> Offset = { position ->
         val x = position * tabStepPx + tabWidthPx / 2f
@@ -302,7 +310,7 @@ private fun ExpandedTabs(
             pill.startDrag()
             snapshotFlow { currentDragPos() }.collect { rawPos ->
                 val clamped = rawPos.coerceIn(0f, currentScope.tabs.lastIndex.toFloat())
-                pill.dragTo(clamped)
+                pill.dragTo(clamped, immediate = true)
                 val approx = clamped.roundToInt()
                 if (approx != lastHapticTab) {
                     haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -320,8 +328,8 @@ private fun ExpandedTabs(
     }
 
     LaunchedEffect(selectedTabIndex) {
-        if (selectedTabIndex >= 0) {
-            if (!syncedExternalDrag && !draggedByBar) {
+        if (!syncedExternalDrag && !draggedByBar) {
+            if (selectedTabIndex >= 0) {
                 // Back from the standalone tab there is no tab to travel from.
                 if (lastSelectedTabIndex < 0) {
                     pill.snapTo(selectedTabIndex)
@@ -329,16 +337,16 @@ private fun ExpandedTabs(
                     pill.animateTo(selectedTabIndex)
                 }
             }
+            lastSelectedTabIndex = selectedTabIndex
+            lastHapticTab = selectedTabIndex
         }
-        lastSelectedTabIndex = selectedTabIndex
-        lastHapticTab = selectedTabIndex
     }
 
-    // Unclipped: the lifted pill stands past the bar's edges, so it is drawn
-    // here, over the bar, rather than inside the bar's clip.
+    // Unclipped: when Liquid Glass is active, the lifted lens stands slightly past the bar's edges.
+    val glassActive = glassPill && !pill.isFlat
     Box(modifier = modifier) {
-        // The bar's glass is exported for the lens to refract.
-        CompositionLocalProvider(LocalGlassExport provides if (glassPill) barGlass else null) {
+        // The bar's glass is exported only while the lens is active (zero extra pass at rest/frost).
+        CompositionLocalProvider(LocalGlassExport provides if (glassActive) barGlass else null) {
         Box(
             modifier = Modifier
                 .background(colors.backgroundColor, shapes.tabBarShape)
@@ -349,14 +357,14 @@ private fun ExpandedTabs(
                 .padding(contentPadding),
         ) {
             if (showPill && (!glassPill || pill.isFlat)) {
-                FlatSelectionPill(
-                    color = colors.indicatorColor,
-                    modifier = Modifier
-                        .matchParentSize()
-                        .pillPlacement(
-                            center = { pillCenterInRow(pill.position) },
-                            size = { pill.liveSize(restSize, liftedSize) },
-                        ),
+                SmoothSelectionPill(
+                    motion = pill,
+                    fillColor = colors.indicatorColor,
+                    pillWidthPx = tabWidthPx,
+                    pillHeightPx = rowHeightPx,
+                    centerX = { pillCenterInRow(pill.position).x },
+                    interactiveLift = !glassPill,
+                    modifier = Modifier.matchParentSize(),
                 )
             }
 
@@ -365,7 +373,7 @@ private fun ExpandedTabs(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onSizeChanged { rowSize = it }
-                    .then(if (glassPill) Modifier.layerBackdrop(tabRow) else Modifier)
+                    .then(if (glassActive) Modifier.layerBackdrop(tabRow) else Modifier)
                     // Keyed on whether a pill tab is selected too: the bar can be (re)composed with
                     // Search selected (it has no pill), and a handler that returned then would stay
                     // dead after the user came back to Home or Library.
@@ -449,29 +457,27 @@ private fun ExpandedTabs(
         }
         }
 
-        if (showPill && !pill.isFlat) {
+        if (showPill && glassActive) {
             val placement = Modifier
                 .matchParentSize()
                 .pillPlacement(
-                    center = { pillCenterInRow(pill.position) + Offset(padLeftPx, padTopPx) },
+                    center = {
+                        val halfW = pill.liveSize(restSize, liftedSize).width / 2f
+                        val rawX = pillCenterInRow(pill.position).x + padLeftPx
+                        val minX = (halfW - maxOverhangPx).coerceAtMost(barWidthPx / 2f)
+                        val maxX = (barWidthPx - halfW + maxOverhangPx).coerceAtLeast(barWidthPx / 2f)
+                        Offset(rawX.coerceIn(minX, maxX), rowHeightPx / 2f + padTopPx)
+                    },
                     size = { pill.liveSize(restSize, liftedSize) },
                 )
-            if (page != null) {
-                GlassSelectionPill(
-                    motion = pill,
-                    fillColor = colors.indicatorColor,
-                    page = page,
-                    barGlass = barGlass,
-                    tabRow = tabRow,
-                    modifier = placement,
-                )
-            } else {
-                LiftedSelectionPill(
-                    motion = pill,
-                    fillColor = colors.indicatorColor,
-                    modifier = placement,
-                )
-            }
+            GlassSelectionPill(
+                motion = pill,
+                fillColor = colors.indicatorColor,
+                page = page!!,
+                barGlass = barGlass,
+                tabRow = tabRow,
+                modifier = placement,
+            )
         }
     }
 }
