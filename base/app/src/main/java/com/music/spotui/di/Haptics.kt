@@ -68,6 +68,20 @@ object Haptics {
         else @Suppress("DEPRECATION") v.context.getSystemService(android.os.Vibrator::class.java)
     }
 
+    /** Light tick for subtle micro-interactions (tab switch, mini-player tap, chip, back). */
+    fun light() = perform(HapticFeedbackConstants.CLOCK_TICK, HapticFeedbackConstants.KEYBOARD_TAP)
+
+    /** Gesture commit/release detent threshold crossed ([armed] = true) or backed off ([armed] = false). */
+    fun threshold(armed: Boolean) = perform(
+        if (Build.VERSION.SDK_INT >= 34) {
+            if (armed) HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
+            else HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE
+        } else {
+            if (armed) HapticFeedbackConstants.CONTEXT_CLICK else HapticFeedbackConstants.CLOCK_TICK
+        },
+        if (armed) HapticFeedbackConstants.CONTEXT_CLICK else HapticFeedbackConstants.CLOCK_TICK,
+    )
+
     /** A completed action (queued, removed, transferred). */
     fun confirm() = perform(HapticFeedbackConstants.CONFIRM)
 }

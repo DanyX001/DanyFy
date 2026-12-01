@@ -126,15 +126,31 @@ fun ImmersivePlayerOverlay(navController: NavController) {
 
     val sheetDrag = remember {
         object : PlayerSheetDrag {
+            private var closeArmed = false
+
             override fun drag(delta: Float) {
                 if (!PlayerSheet.open.value) return
                 val maxPull = PlayerSheet.miniTop.takeIf { !reduce && PlayerDockBounds.miniArtInWindow != null && it > 0f && it < heightPx }
                     ?: heightPx.toFloat()
-                if (held.isNaN()) held = offset.value
-                held = (held + delta).coerceIn(0f, maxPull)
+                if (held.isNaN()) {
+                    held = offset.value
+                    closeArmed = false
+                }
+                val next = (held + delta).coerceIn(0f, maxPull)
+                held = next
+                val armAt = minOf(heightPx * 0.45f, maxPull * 0.45f)
+                val disarmAt = minOf(heightPx * 0.38f, maxPull * 0.38f)
+                if (!closeArmed && next > armAt) {
+                    closeArmed = true
+                    com.music.spotui.di.Haptics.threshold(true)
+                } else if (closeArmed && next < disarmAt) {
+                    closeArmed = false
+                    com.music.spotui.di.Haptics.threshold(false)
+                }
             }
 
             override fun release(velocity: Float) {
+                closeArmed = false
                 if (held.isNaN()) return
                 val from = held
                 val maxPull = PlayerSheet.miniTop.takeIf { !reduce && PlayerDockBounds.miniArtInWindow != null && it > 0f && it < heightPx }

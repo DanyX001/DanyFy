@@ -252,6 +252,7 @@ private fun Modifier.swipeToChangeTrack(
     val current by rememberUpdatedState(actions)
     return pointerInput(Unit) {
         val threshold = TRACK_SWIPE_THRESHOLD.toPx()
+        val disarmThreshold = threshold * 0.85f
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             if (!on) return@awaitEachGesture
@@ -260,7 +261,8 @@ private fun Modifier.swipeToChangeTrack(
                 if (abs(moved.x) > abs(moved.y)) change.consume()
             } ?: return@awaitEachGesture
             var dragged = (slopped.position - down.position).x
-            var detentHit = false
+            var detentHit = abs(dragged) >= threshold
+            if (detentHit) Haptics.threshold(true)
             scope.launch { dragX.snapTo(dragged) }
             try {
                 val finished = drag(slopped.id) { change ->
@@ -269,7 +271,10 @@ private fun Modifier.swipeToChangeTrack(
                     scope.launch { dragX.snapTo(dragged) }
                     if (!detentHit && abs(dragged) >= threshold) {
                         detentHit = true
-                        Haptics.tick()
+                        Haptics.threshold(true)
+                    } else if (detentHit && abs(dragged) < disarmThreshold) {
+                        detentHit = false
+                        Haptics.threshold(false)
                     }
                 }
                 if (finished) {

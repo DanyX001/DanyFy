@@ -3,6 +3,7 @@ package com.music.spotui.ui.navigation
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.EnterExitState
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.EnterTransition
@@ -23,10 +24,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.music.spotui.ui.theme.AppBackground
@@ -63,11 +67,34 @@ fun MyNavHost(
     val immersiveState = androidx.compose.runtime.rememberUpdatedState(isImmersive())
     val reduceState = androidx.compose.runtime.rememberUpdatedState(com.music.spotui.ui.look.rememberReduceMotion())
     val backStackEntry by navHostController.currentBackStackEntryAsState()
-    val canSwipeBack = backStackEntry?.destination?.route?.let { it !in tabRoutes && it !in sheetRoutes } == true &&
+    val currentRoute = backStackEntry?.destination?.route
+    val canSwipeBack = currentRoute?.let { it !in tabRoutes && it !in sheetRoutes } == true &&
         navHostController.previousBackStackEntry != null
 
+    LaunchedEffect(currentRoute) {
+        if (SwipeBackState.tabSlideDirection != 0) {
+            withFrameNanos { }
+            SwipeBackState.tabSlideDirection = 0
+        }
+    }
+
+    val switchTab: (String) -> Unit = remember(navHostController) {
+        { route ->
+            navHostController.navigate(route) {
+                popUpTo(navHostController.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = route != Routes.Home.route
+            }
+        }
+    }
+
     com.music.spotui.ui.components.ArtistChooserHost()
-    InteractiveSwipeBackContainer(enabled = canSwipeBack, modifier = modifier) {
+    InteractiveSwipeBackContainer(
+        enabled = canSwipeBack,
+        onSwipeLeftTab = if (currentRoute == Routes.Home.route) ({ switchTab(Routes.Library.route) }) else null,
+        onSwipeRightTab = if (currentRoute == Routes.Library.route) ({ switchTab(Routes.Home.route) }) else null,
+        modifier = modifier,
+    ) {
         NavHost(
             navController = navHostController,
             startDestination = startDestination,
@@ -76,8 +103,26 @@ fun MyNavHost(
             // from the bottom (see navEnter). The fades put a page in an offscreen layer for
             // their 0.1-0.2 s: the owner's call, a page change read as a hard block without them.
             // The Immersive look pushes pages like a navigation stack (ImmersiveMotion.Pages).
-            enterTransition = { if (immersiveState.value) IPages.enter(reduceState.value)(this) else if (reduceState.value) EnterTransition.None else navEnter(initialState, targetState) },
-            exitTransition = { if (immersiveState.value) IPages.exit(reduceState.value)(this) else if (reduceState.value) ExitTransition.None else navExit(initialState, targetState) },
+            enterTransition = {
+                val tabDir = SwipeBackState.tabSlideDirection
+                when {
+                    immersiveState.value -> IPages.enter(reduceState.value)(this)
+                    reduceState.value -> EnterTransition.None
+                    isTabSwitch(initialState, targetState) && tabDir != 0 ->
+                        slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { if (tabDir > 0) it else -it }
+                    else -> navEnter(initialState, targetState)
+                }
+            },
+            exitTransition = {
+                val tabDir = SwipeBackState.tabSlideDirection
+                when {
+                    immersiveState.value -> IPages.exit(reduceState.value)(this)
+                    reduceState.value -> ExitTransition.None
+                    isTabSwitch(initialState, targetState) && tabDir != 0 ->
+                        slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { if (tabDir > 0) -it / 3 else it / 3 }
+                    else -> navExit(initialState, targetState)
+                }
+            },
             popEnterTransition = {
                 when {
                     immersiveState.value -> IPages.popEnter(reduceState.value)(this)
@@ -393,19 +438,46 @@ private fun NavGraphBuilder.page(
         },
         label = "pageFade",
     ) { if (it == EnterExitState.Visible) 1f else 0f }
-    val slidePopping = IFade.slidePop || SwipeBackState.interactive
-    val isPopOutgoing = slidePopping &&
-        scope.transition.currentState == EnterExitState.Visible &&
-        scope.transition.targetState == EnterExitState.PostExit
-    val isPopIncoming = slidePopping &&
-        scope.transition.currentState == EnterExitState.PreEnter &&
-        scope.transition.targetState == EnterExitState.Visible
-    val pageAlpha = if (slidePopping && (isPopOutgoing || isPopIncoming)) 1f else (fade?.value ?: 1f)
-    val alpha = androidx.compose.runtime.remember(fade) { { if ((IFade.slidePop || SwipeBackState.interactive) && (isPopOutgoing || isPopIncoming)) 1f else (fade?.value ?: 1f) } }
-    val popProgress = { if (SwipeBackState.interactive) SwipeBackState.activeProgress else if (isPopOutgoing) (1f - (fade?.value ?: 0f)) else (fade?.value ?: 1f) }
+    val isPopOutgoing: () -> Boolean = remember(scope) {
+        {
+            (IFade.slidePop || SwipeBackState.interactive) &&
+                scope.transition.currentState == EnterExitState.Visible &&
+                scope.transition.targetState == EnterExitState.PostExit
+        }
+    }
+    val isPopIncoming: () -> Boolean = remember(scope) {
+        {
+            (IFade.slidePop || SwipeBackState.interactive) &&
+                scope.transition.currentState == EnterExitState.PreEnter &&
+                scope.transition.targetState == EnterExitState.Visible
+        }
+    }
+    val alpha: () -> Float = remember(fade, isPopOutgoing, isPopIncoming) {
+        {
+            if (isPopOutgoing() || isPopIncoming()) 1f else (fade?.value ?: 1f)
+        }
+    }
+    val zIndex: () -> Float = remember(scope, isPopOutgoing, isPopIncoming) {
+        {
+            when {
+                isPopOutgoing() -> 1f
+                isPopIncoming() -> 0f
+                scope.transition.currentState == EnterExitState.PreEnter && scope.transition.targetState == EnterExitState.Visible -> 1f
+                else -> 0f
+            }
+        }
+    }
+    val popProgress: () -> Float = remember(fade, isPopOutgoing) {
+        {
+            if (SwipeBackState.interactive) SwipeBackState.activeProgress
+            else if (isPopOutgoing()) (1f - (fade?.value ?: 0f))
+            else (fade?.value ?: 1f)
+        }
+    }
     androidx.compose.runtime.CompositionLocalProvider(
         LocalPageSettled provides settled,
         com.music.spotui.ui.immersive.shell.backdrop.backdrops.LocalBackdropSourceAlpha provides alpha,
+        com.music.spotui.ui.immersive.shell.backdrop.backdrops.LocalBackdropSourceZIndex provides zIndex,
     ) {
         // Large windows: detail pages (album, playlist, artist, settings…) keep a readable width,
         // centred, instead of rows 2000 px wide; the tab pages and grids use the whole width
@@ -414,10 +486,10 @@ private fun NavGraphBuilder.page(
             entry.destination.route?.substringBefore('/')?.substringBefore('?') !in FullWidthRoutes
         // Immersive look: every page (Classic fallbacks too) sits on its black page colour.
         Box(Modifier.fillMaxSize()
-            .then(if (fade == null) Modifier else Modifier.graphicsLayer { this.alpha = pageAlpha })
-            .swipeBackEdgeShadow(active = { isPopOutgoing }, progress = popProgress)
+            .then(if (fade == null) Modifier else Modifier.graphicsLayer { this.alpha = alpha() })
+            .swipeBackEdgeShadow(active = isPopOutgoing, progress = popProgress)
             .background(if (immersive) com.music.spotui.ui.immersive.Immersive.Page else AppBackground)
-            .swipeBackScrim(active = { isPopIncoming }, progress = popProgress)) {
+            .swipeBackScrim(active = isPopIncoming, progress = popProgress)) {
             Box(
                 Modifier.fillMaxHeight().then(
                     if (capped) Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally)

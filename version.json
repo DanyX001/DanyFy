@@ -1,9 +1,9 @@
 {
-  "version": "1.0.244",
-  "versionCode": 244,
+  "version": "1.0.245",
+  "versionCode": 245,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.244-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.244-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.244-Universal.apk",
-  "notes": "- Apple-Style Interactive Swipe-Right Back (+ Android Predictive Back): Swipe right anywhere on detail or nested Settings pages to interactively drag the current page off to the right while peeking at the previous page with 33% parallax, left-edge drop shadow, and fading backdrop scrim, plus system edge Predictive Back support; cleanly yields to vertical scrolls, carousels, sliders, and leftward row actions"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.245-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.245-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.245-Universal.apk",
+  "notes": "- Telegram/Chrome-Style Swipe Navigation + Disabled Native Predictive Back: Disabled Android's native left-edge predictive back preview and added an interactive thumb exclusion band on the left edge, plus direct swipe switching between Home (swipe left) and Library (swipe right)\n- Fixed Glass Blur Layering & Performance: Sorted and occluded overlapping pages inside LayerBackdrop, eliminated redundant full-screen Haze layer recording and hidden top-bar GPU passes, switched backdrop updates to event-driven frame refreshes with 0% idle polling, and eliminated per-frame MyNavHost recompositions\n- Song-Swipe Release Detent & Mini Haptics: Added arm/disarm threshold haptics (with a subtle mini-player scale pop) when dragging across the skip-track or player-dismiss point, plus light ticks on tabs, back buttons, top bar actions, and chips"
 }

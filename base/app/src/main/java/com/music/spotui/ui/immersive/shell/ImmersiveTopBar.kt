@@ -180,7 +180,10 @@ fun ImmersiveTopBar(
                             modifier = Modifier
                                 .padding(start = Immersive.Gutter)
                                 // Taps around the disc count too, out to the screen edge and the bar's height.
-                                .wideClickable(horizontal = Immersive.Gutter, vertical = 12.dp, interactionSource = backSource, onClick = onBack)
+                                .wideClickable(horizontal = Immersive.Gutter, vertical = 12.dp, interactionSource = backSource, onClick = {
+                                    com.music.spotui.di.Haptics.light()
+                                    onBack()
+                                })
                                 .size(controlSize)
                                 .immersiveGlassSurface(CircleShape, hazeState, interactionSource = backSource),
                             contentAlignment = Alignment.Center,
@@ -318,7 +321,10 @@ fun ImmersiveBarAction(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(role = Role.Button, onClick = {
+                com.music.spotui.di.Haptics.light()
+                onClick()
+            }),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(size * 0.5f))
@@ -399,6 +405,8 @@ private val HeaderShape = RoundedCornerShape(bottomStart = HeaderCorner, bottomE
  */
 @Composable
 internal fun ImmersiveTopGlass(visible: () -> Float, modifier: Modifier, hazeState: HazeState?) {
+    val active by remember(visible) { derivedStateOf { visible() > 0.01f } }
+    if (!active) return
     val page = LocalImmersiveBackdrop.current
     val reduce = rememberReduceMotion()
     val overscan = with(LocalDensity.current) { HeaderOverscan.roundToPx() }

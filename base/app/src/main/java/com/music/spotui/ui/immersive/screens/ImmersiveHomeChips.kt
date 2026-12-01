@@ -110,7 +110,10 @@ internal fun ImmersiveHomeFacets(facet: String, labels: Map<String, String>, pod
         }
         // Back to everything.
         Box(
-            Modifier.clip(ChipShape).background(Immersive.Raised).clickable(role = Role.Button) { select("") }
+            Modifier.clip(ChipShape).background(Immersive.Raised).clickable(role = Role.Button) {
+                com.music.spotui.di.Haptics.light()
+                select("")
+            }
                 .padding(horizontal = 8.dp, vertical = 6.dp),
         ) {
             androidx.compose.material3.Icon(

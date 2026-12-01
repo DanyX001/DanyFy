@@ -24,6 +24,7 @@ import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
 import com.music.spotui.ui.immersive.shell.backdrop.internal.recordLayer
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 
 fun Modifier.layerBackdrop(backdrop: LayerBackdrop): Modifier =
@@ -71,6 +72,7 @@ private class LayerBackdropNode(
 
     /** Until when the page counts as being used (a touch on it, see [onPointerEvent]): the glass follows it closely. */
     private var activeUntil = 0L
+    private val touchWake = Channel<Unit>(Channel.CONFLATED)
 
     // Seen first and never consumed: a scroll, a swipe of a row of cards or a tap is what changes the
     // page without it redrawing itself, so the glass is refreshed quickly for a while after one.
@@ -81,6 +83,7 @@ private class LayerBackdropNode(
     ) {
         if (pass == androidx.compose.ui.input.pointer.PointerEventPass.Initial) {
             activeUntil = android.os.SystemClock.uptimeMillis() + ACTIVE_MS
+            touchWake.trySend(Unit)
         }
     }
 
@@ -115,6 +118,7 @@ private class LayerBackdropNode(
         }
         recordLayer(this@LayerBackdropNode, layer) { backdrop.onDraw(this@draw) }
         drawLayer(layer)
+        (registeredIn ?: backdrop).requestRefresh(coroutineScope)
     }
 
     private val source = LayerBackdrop.Source()
@@ -124,29 +128,23 @@ private class LayerBackdropNode(
         registeredIn = backdrop
         source.layer = requireGraphicsContext().createGraphicsLayer()
         source.alpha = currentValueOf(LocalBackdropSourceAlpha)
+        source.zIndex = currentValueOf(LocalBackdropSourceZIndex)
         backdrop.sources.add(source)
         backdrop.moves++
-        // Reported: after a tab change the glass kept what it showed until the page was scrolled.
-        // The glass draws this page's recording inside its own blurred layer, which the renderer
-        // does not redraw when only the page (or a row of it) changes: the recording is drawn in
-        // two places and its damage counts in one. A page that just arrived fills in over its first
-        // moments (its data, its covers), so the glass is redrawn on every frame while it settles.
-        // Only then: a page animating on its own (a playing row) does not keep the blur running.
-        // Past that, the same holds for anything that changes without the page itself redrawing (a
-        // cover that loads late, a row of cards scrolled sideways, an animated header): the glass
-        // is redrawn a few times a second while the page is being used, once a second at rest.
-        // Driven by frames, so nothing runs while the app is in the background.
+        // Event-driven glass refresh: run a brief 4-frame settle on page attach, then stay asleep
+        // with 0% CPU/GPU usage at rest and wake only while touched ([ACTIVE_MS] fallback for
+        // child horizontal carousels whose hardware layer scrolls independently).
         coroutineScope.launch {
-            val end = android.os.SystemClock.uptimeMillis() + SETTLE_MS
-            while (android.os.SystemClock.uptimeMillis() < end) {
+            repeat(4) {
                 androidx.compose.runtime.withFrameNanos { }
                 (registeredIn ?: backdrop).moves++
             }
-            activeUntil = android.os.SystemClock.uptimeMillis() + ACTIVE_MS
-            while (true) {
-                kotlinx.coroutines.delay(if (android.os.SystemClock.uptimeMillis() < activeUntil) REFRESH_MS else IDLE_REFRESH_MS)
-                androidx.compose.runtime.withFrameNanos { }
-                (registeredIn ?: backdrop).moves++
+            for (wake in touchWake) {
+                while (android.os.SystemClock.uptimeMillis() < activeUntil) {
+                    kotlinx.coroutines.delay(REFRESH_MS)
+                    androidx.compose.runtime.withFrameNanos { }
+                    (registeredIn ?: backdrop).moves++
+                }
             }
         }
     }
@@ -173,14 +171,8 @@ private class LayerBackdropNode(
     }
 }
 
-/** How long a page that just arrived keeps redrawing the glass as it fills in. */
-private const val SETTLE_MS = 3_000L
+/** How often, while touched, the glass refreshes for child carousels whose hardware layer moves independently. */
+private const val REFRESH_MS = 64L
 
-/** How often, once settled, the glass is redrawn over what the page shows now while it is used. */
-private const val REFRESH_MS = 200L
-
-/** How often at rest (nothing touched for [ACTIVE_MS]). */
-private const val IDLE_REFRESH_MS = 1_000L
-
-/** How long after arriving, or after a touch, the page counts as being used. */
-private const val ACTIVE_MS = 15_000L
+/** How long after a touch input the fallback carousel refresh stays awake before sleeping. */
+private const val ACTIVE_MS = 1_200L

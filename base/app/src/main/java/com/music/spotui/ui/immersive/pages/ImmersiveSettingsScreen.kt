@@ -182,37 +182,50 @@ fun ImmersiveSettingsScreen(navController: NavController) {
             }
         },
     ) { p ->
-        val popActive = !reduce && !pushing && (SwipeBackState.interactive || inPredictiveBack)
-        val isOutgoing = popActive && this.transition.currentState == EnterExitState.Visible && this.transition.targetState == EnterExitState.PostExit
-        val isIncoming = popActive && this.transition.currentState == EnterExitState.PreEnter && this.transition.targetState == EnterExitState.Visible
+        val scope = this
+        val popActive: () -> Boolean = { !reduce && !pushing && (SwipeBackState.interactive || inPredictiveBack) }
+        val isOutgoing: () -> Boolean = { popActive() && scope.transition.currentState == EnterExitState.Visible && scope.transition.targetState == EnterExitState.PostExit }
+        val isIncoming: () -> Boolean = { popActive() && scope.transition.currentState == EnterExitState.PreEnter && scope.transition.targetState == EnterExitState.Visible }
+        val zIndex: () -> Float = {
+            when {
+                isOutgoing() -> 1f
+                isIncoming() -> 0f
+                pushing && scope.transition.currentState == EnterExitState.PreEnter && scope.transition.targetState == EnterExitState.Visible -> 1f
+                else -> 0f
+            }
+        }
         val popProgress = { if (inPredictiveBack) predictiveProgress else SwipeBackState.activeProgress }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .swipeBackEdgeShadow(active = { isOutgoing }, progress = popProgress)
-                .background(com.music.spotui.ui.immersive.Immersive.Page)
-                .swipeBackScrim(active = { isIncoming }, progress = popProgress),
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.music.spotui.ui.immersive.shell.backdrop.backdrops.LocalBackdropSourceZIndex provides zIndex,
         ) {
-            when (p) {
-                SettingsPage.Root -> SettingsRoot(navController, open, back)
-                SettingsPage.Playback -> PlaybackPage(navController, open, back)
-                SettingsPage.Sources -> SourcesPage(navController, back)
-                SettingsPage.Lyrics -> LyricsPage(open, back)
-                SettingsPage.StreamingWifi -> StreamingPage(cellular = false, back)
-                SettingsPage.StreamingCell -> StreamingPage(cellular = true, back)
-                SettingsPage.Crossfade -> CrossfadePage(back)
-                SettingsPage.Downloads -> DownloadsPage(navController, open, back)
-                SettingsPage.DownloadQuality -> DownloadQualityPage(back)
-                SettingsPage.Storage -> StoragePage(back)
-                SettingsPage.Data -> DataPage(back)
-                SettingsPage.Display -> DisplayPage(open, back)
-                SettingsPage.Look -> LookPage(back)
-                SettingsPage.Rotation -> RotationPage(back)
-                SettingsPage.Language -> LanguagePage(back)
-                SettingsPage.LyricsLanguage -> LyricsLanguagePage(back)
-                SettingsPage.App -> AppPage(navController, back)
-                SettingsPage.Accounts -> AccountsPage(back)
-                SettingsPage.Library -> LibraryPage(navController, back)
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .swipeBackEdgeShadow(active = isOutgoing, progress = popProgress)
+                    .background(com.music.spotui.ui.immersive.Immersive.Page)
+                    .swipeBackScrim(active = isIncoming, progress = popProgress),
+            ) {
+                when (p) {
+                    SettingsPage.Root -> SettingsRoot(navController, open, back)
+                    SettingsPage.Playback -> PlaybackPage(navController, open, back)
+                    SettingsPage.Sources -> SourcesPage(navController, back)
+                    SettingsPage.Lyrics -> LyricsPage(open, back)
+                    SettingsPage.StreamingWifi -> StreamingPage(cellular = false, back)
+                    SettingsPage.StreamingCell -> StreamingPage(cellular = true, back)
+                    SettingsPage.Crossfade -> CrossfadePage(back)
+                    SettingsPage.Downloads -> DownloadsPage(navController, open, back)
+                    SettingsPage.DownloadQuality -> DownloadQualityPage(back)
+                    SettingsPage.Storage -> StoragePage(back)
+                    SettingsPage.Data -> DataPage(back)
+                    SettingsPage.Display -> DisplayPage(open, back)
+                    SettingsPage.Look -> LookPage(back)
+                    SettingsPage.Rotation -> RotationPage(back)
+                    SettingsPage.Language -> LanguagePage(back)
+                    SettingsPage.LyricsLanguage -> LyricsLanguagePage(back)
+                    SettingsPage.App -> AppPage(navController, back)
+                    SettingsPage.Accounts -> AccountsPage(back)
+                    SettingsPage.Library -> LibraryPage(navController, back)
+                }
             }
         }
     }

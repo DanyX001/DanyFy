@@ -228,6 +228,7 @@ fun MiniPlayer() {
 
     // Swipe the track info left/right to change track: [previous, current, next].
     val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = 1, pageCount = { 3 })
+    PagerDetentHaptics(pager)
     LaunchedEffect(songId) { if (pager.currentPage != 1) pager.scrollToPage(1) }
     LaunchedEffect(pager) {
         androidx.compose.runtime.snapshotFlow { pager.settledPage }.collect { page ->
@@ -239,7 +240,10 @@ fun MiniPlayer() {
     }
 
     Column(
-        modifier = Modifier.pressable(0.96f) { com.music.spotui.ui.navigation.PlayerSheet.show() }
+        modifier = Modifier.pressable(0.96f) {
+                com.music.spotui.di.Haptics.light()
+                com.music.spotui.ui.navigation.PlayerSheet.show()
+            }
             // Where the full player rises from and sinks back to.
             .onGloballyPositioned { com.music.spotui.ui.navigation.PlayerSheet.miniTop = it.boundsInWindow().top }
             .padding(horizontal = 8.dp)
@@ -426,3 +430,30 @@ fun Snackbar(showMessage : String) {
 
 /** What the mini player shows of a song: the crossfade's key, so the old one fades with its own text. */
 private data class MiniSong(val title: String, val singer: String, val cover: String)
+
+/**
+ * Fires release/disarm threshold haptics on a 3-page track swipe [PagerState] when the drag
+ * crosses 35% of the page width (and disarms if dragged back under 26%).
+ */
+@Composable
+fun PagerDetentHaptics(pagerState: androidx.compose.foundation.pager.PagerState) {
+    LaunchedEffect(pagerState) {
+        var armed = false
+        androidx.compose.runtime.snapshotFlow {
+            pagerState.isScrollInProgress to pagerState.currentPageOffsetFraction
+        }.collect { (dragging, offset) ->
+            if (!dragging) {
+                armed = false
+                return@collect
+            }
+            val mag = kotlin.math.abs(offset)
+            if (!armed && mag >= 0.35f) {
+                armed = true
+                com.music.spotui.di.Haptics.threshold(true)
+            } else if (armed && mag < 0.26f) {
+                armed = false
+                com.music.spotui.di.Haptics.threshold(false)
+            }
+        }
+    }
+}

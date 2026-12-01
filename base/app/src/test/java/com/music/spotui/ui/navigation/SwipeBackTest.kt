@@ -20,6 +20,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -48,12 +49,14 @@ class SwipeBackTest {
     fun initGraph() {
         Graph.init(ApplicationProvider.getApplicationContext())
         SwipeBackState.endInteractive()
+        SwipeBackState.tabSlideDirection = 0
         while (SwipeBackState.blocked) SwipeBackState.popBlock()
     }
 
     @After
     fun resetState() {
         SwipeBackState.endInteractive()
+        SwipeBackState.tabSlideDirection = 0
         while (SwipeBackState.blocked) SwipeBackState.popBlock()
     }
 
@@ -78,6 +81,13 @@ class SwipeBackTest {
         assertEquals(0f, SwipeBackMath.scrimAlphaFor(1f), 0.001f)
         assertEquals(SwipeBackMath.MAX_SHADOW_ALPHA, SwipeBackMath.edgeShadowAlphaFor(0f), 0.001f)
         assertEquals(0f, SwipeBackMath.edgeShadowAlphaFor(1f), 0.001f)
+
+        // Tab swipe commit math (Home <-> Library).
+        assertTrue(SwipeBackMath.shouldCommitTab(progress = 0.25f, directedVelocityPx = 0f, density = 3f, cancelled = false))
+        assertTrue(SwipeBackMath.shouldCommitTab(progress = 0.08f, directedVelocityPx = 2_000f, density = 3f, cancelled = false))
+        assertFalse(SwipeBackMath.shouldCommitTab(progress = 0.12f, directedVelocityPx = 100f, density = 3f, cancelled = false))
+        assertFalse(SwipeBackMath.shouldCommitTab(progress = 0.35f, directedVelocityPx = -1_800f, density = 3f, cancelled = false))
+        assertFalse(SwipeBackMath.shouldCommitTab(progress = 0.50f, directedVelocityPx = 2_500f, density = 3f, cancelled = true))
     }
 
     private fun registerBackRecorder(): RecordingBackCallback {
@@ -222,5 +232,85 @@ class SwipeBackTest {
 
         assertEquals(0, cb.started)
         assertEquals(0, cb.handled)
+    }
+
+    @Test
+    fun swipeLeftOnHomeTriggersLibraryTabSwitch() {
+        var switchedToLibrary = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                InteractiveSwipeBackContainer(
+                    enabled = false,
+                    onSwipeLeftTab = { switchedToLibrary++ },
+                    modifier = Modifier.width(360.dp).height(640.dp).testTag("home"),
+                ) {
+                    Box(Modifier.fillMaxSize())
+                }
+            }
+        }
+
+        rule.onNodeWithTag("home").performTouchInput {
+            swipeLeft(startX = width * 0.85f, endX = width * 0.25f, durationMillis = 250)
+        }
+        rule.waitForIdle()
+
+        assertEquals(1, switchedToLibrary)
+        assertEquals(1, SwipeBackState.tabSlideDirection)
+    }
+
+    @Test
+    fun swipeRightOnLibraryTriggersHomeTabSwitch() {
+        var switchedToHome = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                InteractiveSwipeBackContainer(
+                    enabled = false,
+                    onSwipeRightTab = { switchedToHome++ },
+                    modifier = Modifier.width(360.dp).height(640.dp).testTag("library"),
+                ) {
+                    Box(Modifier.fillMaxSize())
+                }
+            }
+        }
+
+        rule.onNodeWithTag("library").performTouchInput {
+            swipeRight(startX = width * 0.15f, endX = width * 0.75f, durationMillis = 250)
+        }
+        rule.waitForIdle()
+
+        assertEquals(1, switchedToHome)
+        assertEquals(-1, SwipeBackState.tabSlideDirection)
+    }
+
+    @Test
+    fun tabSwipeYieldsToHorizontalCarouselChild() {
+        var switched = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                InteractiveSwipeBackContainer(
+                    enabled = false,
+                    onSwipeLeftTab = { switched++ },
+                    onSwipeRightTab = { switched++ },
+                    modifier = Modifier.width(360.dp).height(640.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .testTag("carousel")
+                            .pointerInput(Unit) {
+                                detectHorizontalDragGestures { change, _ -> change.consume() }
+                            },
+                    )
+                }
+            }
+        }
+
+        rule.onNodeWithTag("carousel").performTouchInput {
+            swipeLeft(startX = width * 0.85f, endX = width * 0.25f, durationMillis = 250)
+        }
+        rule.waitForIdle()
+
+        assertEquals(0, switched)
+        assertEquals(0, SwipeBackState.tabSlideDirection)
     }
 }

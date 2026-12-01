@@ -93,19 +93,33 @@ object ImmersiveMotion {
             initialState.destination.route in tabRoutes && targetState.destination.route in tabRoutes
 
         fun enter(reduce: Boolean): AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
-            val still = reduce || isTabSwitch()
-            PageFade.slidePop = false
-            PageFade.enterMs = if (still) FADE_MS else PAGE_MS / 2
-            // Tabs cross-fade over FADE_MS; without an enter transition, Compose detaches the outgoing tab immediately (#172).
-            if (still) fadeIn(tween(FADE_MS)) else slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset(1, 1))) { it }
+            val tabDir = com.music.spotui.ui.navigation.SwipeBackState.tabSlideDirection
+            val tabSwipe = !reduce && isTabSwitch() && tabDir != 0
+            val still = reduce || (isTabSwitch() && tabDir == 0)
+            PageFade.slidePop = tabSwipe
+            PageFade.enterMs = if (still) FADE_MS else if (tabSwipe) TAB_SWIPE_MS else PAGE_MS / 2
+            when {
+                tabSwipe -> slideInHorizontally(tween(TAB_SWIPE_MS, easing = FastOutSlowInEasing)) { if (tabDir > 0) it else -it }
+                // Tabs cross-fade over FADE_MS; without an enter transition, Compose detaches the outgoing tab immediately (#172).
+                still -> fadeIn(tween(FADE_MS))
+                else -> slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset(1, 1))) { it }
+            }
         }
 
         fun exit(reduce: Boolean): AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
-            val still = reduce || isTabSwitch()
-            PageFade.slidePop = false
-            PageFade.exitMs = if (still) FADE_MS else PAGE_MS
-            if (still) ExitTransition.None else slideOutHorizontally(tween(PAGE_MS)) { -it / 3 }
+            val tabDir = com.music.spotui.ui.navigation.SwipeBackState.tabSlideDirection
+            val tabSwipe = !reduce && isTabSwitch() && tabDir != 0
+            val still = reduce || (isTabSwitch() && tabDir == 0)
+            PageFade.slidePop = tabSwipe
+            PageFade.exitMs = if (still) FADE_MS else if (tabSwipe) TAB_SWIPE_MS else PAGE_MS
+            when {
+                tabSwipe -> slideOutHorizontally(tween(TAB_SWIPE_MS, easing = FastOutSlowInEasing)) { if (tabDir > 0) -it / 3 else it / 3 }
+                still -> ExitTransition.None
+                else -> slideOutHorizontally(tween(PAGE_MS)) { -it / 3 }
+            }
         }
+
+        private const val TAB_SWIPE_MS = 220
 
         fun popEnter(reduce: Boolean): AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
             val still = reduce || isTabSwitch()

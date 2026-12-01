@@ -231,6 +231,7 @@ fun PlayerScreen(navController: NavController) {
 
     // ── Swipe the artwork to change track: [previous, current, next] from Spotify ──
     val artworkPagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
+    com.music.spotui.ui.components.PagerDetentHaptics(artworkPagerState)
     LaunchedEffect(songId) {
         if (artworkPagerState.currentPage != 1) artworkPagerState.scrollToPage(1)
     }

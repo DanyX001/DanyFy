@@ -12,7 +12,10 @@ package com.music.spotui.ui.immersive.player
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -110,6 +113,12 @@ fun ImmersiveMiniPlayer(modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(MINI_HEIGHT / 2)
     val capsuleSource = remember { MutableInteractionSource() }
     val swipeX = remember { Animatable(0f) }
+    val swipeArmed = remember { mutableStateOf(false) }
+    val armedScale = animateFloatAsState(
+        targetValue = if (swipeArmed.value) 1.02f else 1f,
+        animationSpec = com.music.spotui.ui.immersive.motion.ImmersiveMotion.pressSpring(),
+        label = "miniSwipeArmed",
+    )
     val swipeScope = rememberCoroutineScope()
     val progressFrame = rememberFrameClock(playing && !adPlaying && !buffering, fps = 4)
     DisposableEffect(Unit) {
@@ -124,13 +133,19 @@ fun ImmersiveMiniPlayer(modifier: Modifier = Modifier) {
             .onGloballyPositioned { PlayerSheet.miniTop = it.boundsInWindow().top }
             .graphicsLayer {
                 val dx = swipeX.value
+                val s = armedScale.value
                 translationX = dx * 0.45f
+                scaleX = s
+                scaleY = s
                 alpha = (1f - (abs(dx) / 520f)).coerceIn(0.68f, 1f)
             }
-            .miniPlayerGestures(swipeX, swipeScope)
+            .miniPlayerGestures(swipeX, swipeArmed, swipeScope)
             .immersiveGlassSurface(shape, interactionSource = capsuleSource)
             .clip(shape)
-            .clickable(interactionSource = capsuleSource, indication = null) { PlayerSheet.show() },
+            .clickable(interactionSource = capsuleSource, indication = null) {
+                Haptics.light()
+                PlayerSheet.show()
+            },
     ) {
         Row(
             modifier = Modifier
@@ -245,20 +260,27 @@ fun ImmersiveMiniPlayer(modifier: Modifier = Modifier) {
  */
 private fun Modifier.miniPlayerGestures(
     dragX: Animatable<Float, AnimationVector1D>,
+    armedState: MutableState<Boolean>,
     scope: CoroutineScope,
 ): Modifier = pointerInput(Unit) {
     val threshold = TRACK_SWIPE_THRESHOLD.toPx()
+    val disarmThreshold = threshold * 0.85f
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         val slopped = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
         val moved = slopped.position - down.position
         if (abs(moved.y) > abs(moved.x)) {
-            if (moved.y < 0f) PlayerSheet.show()
+            if (moved.y < 0f) {
+                Haptics.light()
+                PlayerSheet.show()
+            }
             drag(slopped.id) { it.consume() }
             return@awaitEachGesture
         }
         var dragged = moved.x
-        var detentHit = false
+        var detentHit = abs(dragged) >= threshold
+        armedState.value = detentHit
+        if (detentHit) Haptics.threshold(true)
         scope.launch { dragX.snapTo(dragged) }
         try {
             val finished = drag(slopped.id) { change ->
@@ -267,7 +289,12 @@ private fun Modifier.miniPlayerGestures(
                 scope.launch { dragX.snapTo(dragged) }
                 if (!detentHit && abs(dragged) >= threshold) {
                     detentHit = true
-                    Haptics.tick()
+                    armedState.value = true
+                    Haptics.threshold(true)
+                } else if (detentHit && abs(dragged) < disarmThreshold) {
+                    detentHit = false
+                    armedState.value = false
+                    Haptics.threshold(false)
                 }
             }
             if (finished) {
@@ -277,6 +304,7 @@ private fun Modifier.miniPlayerGestures(
                 }
             }
         } finally {
+            armedState.value = false
             scope.launch { dragX.animateTo(0f, spring(dampingRatio = 0.65f, stiffness = 420f)) }
         }
     }

@@ -29,8 +29,11 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.Density
+import com.music.spotui.ui.immersive.Immersive
 import com.music.spotui.ui.immersive.shell.backdrop.Backdrop
 import com.music.spotui.ui.immersive.shell.backdrop.internal.InverseLayerScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 private val DefaultOnDraw: ContentDrawScope.() -> Unit = { drawContent() }
 
@@ -39,6 +42,9 @@ private val DefaultOnDraw: ContentDrawScope.() -> Unit = { drawContent() }
  * transition), provided by the navigation around each page: the glass draws the page with it.
  */
 val LocalBackdropSourceAlpha = androidx.compose.runtime.staticCompositionLocalOf<() -> Float> { { 1f } }
+
+/** Relative stacking z-order for pages recording simultaneously into [LayerBackdrop] during transitions. */
+val LocalBackdropSourceZIndex = androidx.compose.runtime.staticCompositionLocalOf<() -> Float> { { 0f } }
 
 @Composable
 fun rememberLayerBackdrop(
@@ -71,8 +77,12 @@ class LayerBackdrop internal constructor(
         var layer: GraphicsLayer? = null
         /** Its opacity on screen now ([LocalBackdropSourceAlpha]); read while drawing, so a fade redraws the glass. */
         var alpha: () -> Float = { 1f }
+        /** Stacking priority ([LocalBackdropSourceZIndex]) so sliding top pages occlude underneath pages in blur. */
+        var zIndex: () -> Float = { 0f }
     }
     internal val sources = ArrayList<Source>()
+
+    private var refreshScheduled = false
 
     /**
      * Bumped whenever a page records in, leaves or moves. The glass reads it while drawing: a page
@@ -81,6 +91,19 @@ class LayerBackdrop internal constructor(
      * transition ended, then jumped.
      */
     internal var moves by androidx.compose.runtime.mutableIntStateOf(0)
+
+    internal fun requestRefresh(scope: CoroutineScope) {
+        if (refreshScheduled) return
+        refreshScheduled = true
+        scope.launch {
+            try {
+                androidx.compose.runtime.withFrameNanos { }
+            } finally {
+                refreshScheduled = false
+            }
+            moves++
+        }
+    }
 
     internal fun publish(source: Source) {
         // Only the newest page owns the coordinates; one not laid out yet leaves them as they are (#172).
@@ -118,7 +141,8 @@ class LayerBackdrop internal constructor(
     internal fun DrawScope.drawSources(offsetOf: (LayoutCoordinates) -> Offset) {
         var drew = false
         var holdover: Pair<LayoutCoordinates, GraphicsLayer>? = null
-        for (s in sources.toList()) {
+        val ordered = sources.toList().sortedBy { it.zIndex() }
+        for (s in ordered) {
             val c = s.coordinates ?: continue
             val layer = s.layer ?: continue
             if (layer.isReleased) {
@@ -133,14 +157,22 @@ class LayerBackdrop internal constructor(
             }
             drew = true
             val o = offsetOf(c)
+            val layerSize = androidx.compose.ui.geometry.Size(layer.size.width.toFloat(), layer.size.height.toFloat())
             withTransform({ translate(-o.x, -o.y) }) {
-                if (a >= 1f) drawLayer(layer)
-                else drawContext.canvas.let { canvas ->
-                    // The page's fade, as on screen (the recording itself is always opaque).
-                    canvas.saveLayer(androidx.compose.ui.geometry.Rect(Offset.Zero, layer.size.let { androidx.compose.ui.geometry.Size(it.width.toFloat(), it.height.toFloat()) }),
-                        androidx.compose.ui.graphics.Paint().apply { alpha = a })
+                if (a >= 1f) {
+                    drawRect(color = Immersive.Page, size = layerSize)
                     drawLayer(layer)
-                    canvas.restore()
+                } else {
+                    drawContext.canvas.let { canvas ->
+                        // The page's fade, as on screen (the recording itself is always opaque).
+                        canvas.saveLayer(
+                            androidx.compose.ui.geometry.Rect(Offset.Zero, layerSize),
+                            androidx.compose.ui.graphics.Paint().apply { alpha = a },
+                        )
+                        drawRect(color = Immersive.Page, size = layerSize)
+                        drawLayer(layer)
+                        canvas.restore()
+                    }
                 }
             }
         }
@@ -148,7 +180,9 @@ class LayerBackdrop internal constructor(
             // Draw the last valid frame if all sources are zero-alpha or unrecorded during cross-fade (#172).
             val (c, layer) = holdover
             val o = offsetOf(c)
+            val layerSize = androidx.compose.ui.geometry.Size(layer.size.width.toFloat(), layer.size.height.toFloat())
             withTransform({ translate(-o.x, -o.y) }) {
+                drawRect(color = Immersive.Page, size = layerSize)
                 drawLayer(layer)
             }
         }
