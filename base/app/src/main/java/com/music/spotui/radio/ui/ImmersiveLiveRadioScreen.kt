@@ -3,6 +3,7 @@ package com.music.spotui.radio.ui
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
@@ -42,7 +43,6 @@ fun ImmersiveLiveRadioScreen(navController: NavController) {
     val favorites = RadioFavoritesStore.list()
     ImmersivePage(
         title = stringResource(R.string.live_radio_title),
-        subtitle = stringResource(R.string.live_radio_subtitle),
         onBack = { navController.popBackStack() },
     ) {
         item(key = "radio:search") {
@@ -78,7 +78,7 @@ fun ImmersiveLiveRadioScreen(navController: NavController) {
             results?.isEmpty() == true && !state.error && state.unplayable == 0 -> item(key = "radio:empty") {
                 ImmersiveMessageState(stringResource(R.string.live_radio_no_results))
             }
-            else -> items(results.orEmpty(), key = { it.stationUuid }) { StationRow(it) }
+            else -> itemsIndexed(results.orEmpty(), key = { idx, s -> s.stationUuid.ifBlank { "idx:$idx:${s.streamUrl}" } }) { _, s -> StationRow(s) }
         }
         if (state.unplayable > 0) item(key = "radio:unplayable") {
             ImmersiveMessageState(pluralStringResource(R.plurals.lib_radio_unplayable, state.unplayable, state.unplayable))

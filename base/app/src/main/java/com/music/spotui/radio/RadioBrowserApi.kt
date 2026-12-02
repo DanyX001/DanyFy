@@ -65,12 +65,81 @@ object RadioBrowserApi {
     /** Used only if the DNS discovery above fails (a captive portal, a DNS block, …). */
     private val FALLBACK_HOSTS = listOf(
         "https://de1.api.radio-browser.info",
-        "https://nl1.api.radio-browser.info",
-        "https://at1.api.radio-browser.info",
+        "https://de2.api.radio-browser.info",
     )
     private const val CURATED_PREFIX = "curated-"
     private const val USER_AGENT = "Myspoti/1.0 (Live Radio module; +https://github.com/kota-zo/myspoti)"
     private val UUID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+    private val SPACE_RE = Regex("\\s+")
+
+    /**
+     * Common country names/aliases whose official RadioBrowser country name differs
+     * (e.g. "Moldova" -> "The Republic Of Moldova", "USA" -> "The United States Of America").
+     */
+    private val COUNTRY_ALIASES = mapOf(
+        "usa" to "US",
+        "us" to "US",
+        "u.s." to "US",
+        "u.s.a." to "US",
+        "america" to "US",
+        "united states" to "US",
+        "united states of america" to "US",
+        "the united states of america" to "US",
+        "uk" to "GB",
+        "u.k." to "GB",
+        "gb" to "GB",
+        "britain" to "GB",
+        "great britain" to "GB",
+        "england" to "GB",
+        "united kingdom" to "GB",
+        "the united kingdom of great britain and northern ireland" to "GB",
+        "uae" to "AE",
+        "united arab emirates" to "AE",
+        "the united arab emirates" to "AE",
+        "moldova" to "MD",
+        "moldavia" to "MD",
+        "republic of moldova" to "MD",
+        "the republic of moldova" to "MD",
+        "russia" to "RU",
+        "russian federation" to "RU",
+        "the russian federation" to "RU",
+        "south korea" to "KR",
+        "korea" to "KR",
+        "republic of korea" to "KR",
+        "the republic of korea" to "KR",
+        "north korea" to "KP",
+        "democratic peoples republic of korea" to "KP",
+        "the democratic peoples republic of korea" to "KP",
+        "serbia" to "RS",
+        "srbija" to "RS",
+        "bosnia" to "BA",
+        "bosnia and herzegovina" to "BA",
+        "macedonia" to "MK",
+        "north macedonia" to "MK",
+        "republic of north macedonia" to "MK",
+        "czechia" to "CZ",
+        "czech republic" to "CZ",
+    )
+
+    private val localeCountryIndex: Map<String, String> by lazy {
+        val map = HashMap<String, String>(512)
+        val locales = listOf(java.util.Locale.ENGLISH, java.util.Locale.getDefault()).distinct()
+        for (iso in java.util.Locale.getISOCountries()) {
+            val countryLocale = java.util.Locale.Builder().setRegion(iso).build()
+            for (loc in locales) {
+                val name = countryLocale.getDisplayCountry(loc).trim().lowercase().replace(SPACE_RE, " ")
+                if (name.isNotEmpty()) map.putIfAbsent(name, iso)
+            }
+        }
+        map
+    }
+
+    /** Resolves common/localized country queries (like "Moldova" or "The Republic Of Moldova") to an ISO 3166-1 alpha-2 code. */
+    internal fun resolveCountryIso(query: String): String? {
+        val norm = query.trim().lowercase().replace(SPACE_RE, " ")
+        if (norm.isEmpty()) return null
+        return COUNTRY_ALIASES[norm] ?: localeCountryIndex[norm]
+    }
 
     private val json = Json { ignoreUnknownKeys = true }
     private val http by lazy { OkHttpClient.Builder().callTimeout(12, TimeUnit.SECONDS).build() }
@@ -78,44 +147,120 @@ object RadioBrowserApi {
     @Volatile private var resolvedHost: String? = null
     private val hostLock = Any()
 
-    private suspend fun host(): String {
-        resolvedHost?.let { return it }
-        return withContext(Dispatchers.IO) {
-            synchronized(hostLock) {
-                resolvedHost?.let { return@withContext it }
-                // DISCOVERY_HOST's round-robin DNS hands out bare IPs. A mirror's TLS cert is
-                // issued for its real hostname (e.g. "de1.api.radio-browser.info"), not for that
-                // IP, so calling "https://<ip>" directly fails hostname verification on every
-                // request. A reverse (PTR) lookup on each IP recovers the real hostname first.
-                // Only a name of the directory itself is kept: a reverse lookup answers whatever
-                // its DNS says, and the app is not to be sent to some other https host by it.
-                val found = runCatching { java.net.InetAddress.getAllByName(DISCOVERY_HOST) }
-                    .getOrNull()
-                    ?.mapNotNull { addr ->
-                        val canonical = addr.canonicalHostName.trimEnd('.')
-                        if (canonical.endsWith(MIRROR_SUFFIX) && canonical != addr.hostAddress) "https://$canonical" else null
-                    }
-                    ?.distinct()?.shuffled()
-                val chosen = found?.firstOrNull() ?: FALLBACK_HOSTS.random()
-                resolvedHost = chosen
-                chosen
-            }
+    private suspend fun candidateHosts(): List<String> = withContext(Dispatchers.IO) {
+        synchronized(hostLock) {
+            val ordered = LinkedHashSet<String>()
+            resolvedHost?.let(ordered::add)
+            val discovered = runCatching { java.net.InetAddress.getAllByName(DISCOVERY_HOST) }
+                .getOrNull()
+                ?.mapNotNull { addr ->
+                    val canonical = addr.canonicalHostName.trimEnd('.')
+                    if (canonical.endsWith(MIRROR_SUFFIX) && canonical != addr.hostAddress) "https://$canonical" else null
+                }
+                ?.distinct()?.shuffled()
+                .orEmpty()
+            ordered.addAll(discovered)
+            ordered.addAll(FALLBACK_HOSTS)
+            val list = ordered.toList()
+            if (resolvedHost == null && list.isNotEmpty()) resolvedHost = list.first()
+            list
         }
     }
 
-    /** A mirror turned out unreachable: the next call resolves again instead of retrying it. */
-    private fun forgetHost() { resolvedHost = null }
+    /** A mirror turned out unreachable: drops it if it still matches so the next call tries another. */
+    private fun forgetHost(failed: String) {
+        synchronized(hostLock) {
+            if (resolvedHost == failed) resolvedHost = null
+        }
+    }
 
     /**
-     * Stations matching [query] (name search) and/or [tag]; [limit] at most, ordered by vote
-     * count (the directory's own measure of a station's popularity), broken streams and the
-     * ones this app cannot play (see [playable]) left out. An empty [query] with a [tag] browses
-     * that tag. Throws an [java.io.IOException] when no mirror of the directory answers.
+     * Stations matching [query] (name search, plus country lookup via ISO code or `/bycountry/` when
+     * no [tag] is active) and/or [tag]; [limit] at most, ordered by vote count (or requested [order]).
+     * Throws an [java.io.IOException] when no mirror of the directory answers.
      */
+    private val NOISE_TAGS = setOf(
+        "music", "música", "radio", "fm", "am", "estación", "local", "moi merino",
+        "western-europe", "south-america", "central-america", "north-america",
+        "norteamérica", "latinoamérica", "europe", "asia", "africa",
+        "public radio", "community radio",
+    )
+
+    private fun isNoiseTag(tag: String): Boolean {
+        val norm = tag.trim().lowercase()
+        if (norm.length <= 2) return true
+        if (norm in NOISE_TAGS) return true
+        return resolveCountryIso(norm) != null
+    }
+
+    private fun containsWord(text: String, word: String): Boolean {
+        var from = 0
+        while (true) {
+            val idx = text.indexOf(word, from)
+            if (idx < 0) return false
+            val startOk = idx == 0 || !text[idx - 1].isLetterOrDigit()
+            val end = idx + word.length
+            val endOk = end == text.length || !text[end].isLetterOrDigit()
+            if (startOk && endOk) return true
+            from = idx + 1
+        }
+    }
+
+    internal fun popularityScore(station: RadioStation): Double {
+        val v = kotlin.math.ln(1.0 + station.votes.coerceAtLeast(0))
+        val c = kotlin.math.ln(1.0 + station.clickCount.coerceAtLeast(0))
+        val art = when {
+            station.favicon.startsWith("https://", ignoreCase = true) -> 0.6
+            station.favicon.isNotBlank() -> 0.2
+            else -> 0.0
+        }
+        val br = if (station.bitrateKbps >= 96) 0.3 else 0.0
+        val sec = if (station.streamUrl.startsWith("https://", ignoreCase = true)) 0.2 else 0.0
+        return v + 1.35 * c + art + br + sec
+    }
+
+    /**
+     * Ranks stations by stream health, search-name relevance (for non-country queries), combined
+     * popularity (`votes` + live `clickCount` + artwork/bitrate quality), and pushes duplicate streams
+     * for the same station name + country behind distinct stations.
+     */
+    internal fun rankStations(
+        list: List<RadioStation>,
+        query: String = "",
+        countryMode: Boolean = false,
+    ): List<RadioStation> {
+        val q = query.trim().lowercase()
+        fun matchTier(name: String): Int {
+            if (q.isEmpty() || countryMode) return 0
+            val n = name.trim().lowercase()
+            return when {
+                n == q -> 3
+                n.startsWith(q) -> 2
+                containsWord(n, q) -> 1
+                else -> 0
+            }
+        }
+        val sorted = list.sortedWith(
+            compareByDescending<RadioStation> { it.lastCheckOk }
+                .thenByDescending { matchTier(it.name) }
+                .thenByDescending { popularityScore(it) }
+                .thenByDescending { it.votes }
+                .thenByDescending { it.clickCount },
+        )
+        val seenNames = HashSet<String>(sorted.size)
+        val primary = ArrayList<RadioStation>(sorted.size)
+        val duplicates = ArrayList<RadioStation>()
+        for (s in sorted) {
+            val key = "${s.name.trim().lowercase()}|${s.countryCode.trim().uppercase()}"
+            if (s.name.isBlank() || seenNames.add(key)) primary.add(s) else duplicates.add(s)
+        }
+        return primary + duplicates
+    }
+
     suspend fun search(
         query: String = "",
         tag: String = "",
-        limit: Int = 40,
+        limit: Int = 120,
         order: String = "votes",
     ): RadioResults = withContext(Dispatchers.IO) {
         val q = query.trim()
@@ -127,13 +272,18 @@ object RadioBrowserApi {
         }
         coroutineScope {
             val byNameDeferred = async { runCatching { getArray("/json/stations/search?$params") } }
-            // Searches like "serbia" only match station names on /search?name=; also query /bycountry/
-            // in parallel when no genre tag is active so searching a country lists its stations too.
-            val byCountryDeferred = if (q.length >= 3 && t.isBlank()) {
+            val iso = if (q.isNotBlank() && t.isBlank()) resolveCountryIso(q) else null
+            // Country searches query by ISO code exact (handles "Moldova" -> "MD" / "USA" -> "US") or
+            // /bycountry/ substring match when no exact country alias matched.
+            val byCountryDeferred = if (t.isBlank() && (iso != null || q.length >= 3)) {
                 async {
                     runCatching {
-                        val countryPath = encPath(q)
-                        getArray("/json/stations/bycountry/$countryPath?hidebroken=true&limit=$limit&order=${enc(order)}&reverse=true")
+                        val path = if (iso != null) {
+                            "/json/stations/bycountrycodeexact/${encPath(iso)}?hidebroken=true&limit=$limit&order=${enc(order)}&reverse=true"
+                        } else {
+                            "/json/stations/bycountry/${encPath(q)}?hidebroken=true&limit=$limit&order=${enc(order)}&reverse=true"
+                        }
+                        getArray(path)
                     }
                 }
             } else null
@@ -143,33 +293,64 @@ object RadioBrowserApi {
             if (byNameRes.isFailure && (byCountryRes == null || byCountryRes.isFailure)) {
                 throw byNameRes.exceptionOrNull()!!
             }
-            mergeResults(byNameRes.getOrNull(), byCountryRes?.getOrNull(), limit)
+            mergeResults(
+                primary = byNameRes.getOrNull(),
+                secondary = byCountryRes?.getOrNull(),
+                limit = limit,
+                sortByVotes = order == "votes",
+                query = q,
+                countryMode = iso != null,
+            )
         }
     }
 
     /**
-     * Merges [primary] and [secondary] directory lists, keeping [primary] order first,
-     * deduplicating by `stationuuid` (falling back to stream URL), and counting unique unplayable entries.
+     * Merges [primary] and [secondary] directory lists, deduplicating by `stationuuid` (falling back
+     * to stream URL) and counting unique unplayable entries. When [sortByVotes] is true, ranks results
+     * via [rankStations] by health, relevance, and combined votes + listener activity.
      */
-    internal fun mergeResults(primary: JsonArray?, secondary: JsonArray?, limit: Int): RadioResults {
+    internal fun mergeResults(
+        primary: JsonArray?,
+        secondary: JsonArray?,
+        limit: Int,
+        sortByVotes: Boolean = true,
+        query: String = "",
+        countryMode: Boolean = false,
+    ): RadioResults {
         val seen = HashSet<String>()
-        val combined = mutableListOf<JsonElement>()
-        fun addUnique(array: JsonArray?) {
+        val combined = mutableListOf<JsonObject>()
+        var fromSecondary = 0
+        fun addUnique(array: JsonArray?, isSecondary: Boolean) {
             if (array == null) return
             for (el in array) {
                 val obj = el as? JsonObject ?: continue
                 val key = obj.str("stationuuid")?.takeIf { it.isNotBlank() }
                     ?: (obj.str("url_resolved")?.takeIf { it.isNotBlank() } ?: obj.str("url").orEmpty()).trim().lowercase()
-                if (key.isEmpty() || seen.add(key)) combined.add(obj)
+                if (key.isEmpty() || seen.add(key)) {
+                    combined.add(obj)
+                    if (isSecondary) fromSecondary++
+                }
             }
         }
-        addUnique(primary)
-        addUnique(secondary)
-        return results(JsonArray(combined), limit)
+        addUnique(primary, isSecondary = false)
+        addUnique(secondary, isSecondary = true)
+        val unplayable = combined.count { o -> station(o) == null }
+        val kept = combined.mapNotNull(::station)
+        val ordered = if (sortByVotes) rankStations(kept, query = query, countryMode = countryMode || fromSecondary > 0) else kept
+        return RadioResults(ordered.take(limit), unplayable = unplayable)
     }
 
-    /** The directory's most-voted stations overall, for a starting screen with nothing searched yet. */
-    suspend fun topStations(limit: Int = 30): List<RadioStation> = search(limit = limit, order = "votes").stations
+    /** Popular stations combining all-time votes and live listener clicks, ranked for health and quality. */
+    suspend fun topStations(limit: Int = 60): List<RadioStation> = withContext(Dispatchers.IO) {
+        coroutineScope {
+            val byVotes = async { runCatching { getArray("/json/stations/search?hidebroken=true&limit=$limit&order=votes&reverse=true") } }
+            val byClicks = async { runCatching { getArray("/json/stations/search?hidebroken=true&limit=$limit&order=clickcount&reverse=true") } }
+            val vRes = byVotes.await()
+            val cRes = byClicks.await()
+            if (vRes.isFailure && cRes.isFailure) throw vRes.exceptionOrNull()!!
+            mergeResults(vRes.getOrNull(), cRes.getOrNull(), limit = limit, sortByVotes = true, countryMode = true).stations
+        }
+    }
 
     /** The station [uuid] names (the id the directory's site shows); none if it has no such station. */
     suspend fun byUuid(uuid: String): RadioResults = withContext(Dispatchers.IO) {
@@ -179,12 +360,12 @@ object RadioBrowserApi {
     /** [query], trimmed, when it is a station's uuid, pasted from the directory's site. */
     fun asStationUuid(query: String): String? = query.trim().takeIf { UUID.matches(it) }
 
-    /** Every tag (genre, mood, format…) the directory knows, most used first. */
+    /** Genre/mood tags from the directory with country codes and generic noise filtered out. */
     suspend fun tags(limit: Int = 60): List<RadioTag> = withContext(Dispatchers.IO) {
-        getArray("/json/tags?order=stationcount&reverse=true&limit=$limit").map {
+        getArray("/json/tags?order=stationcount&reverse=true&limit=${limit * 3}").map {
             val o = it.jsonObject
             RadioTag(o.str("name").orEmpty(), o.int("stationcount") ?: 0)
-        }.filter { it.name.isNotBlank() }
+        }.filter { it.name.isNotBlank() && !isNoiseTag(it.name) }.take(limit)
     }
 
     /**
@@ -253,13 +434,14 @@ object RadioBrowserApi {
         get(path) as? JsonArray ?: throw java.io.IOException("radio-browser.info: $path is not a list")
 
     /**
-     * One GET, tried once more against a freshly resolved mirror if the first one fails; throws
-     * the last failure when neither answers, so a screen can say the directory is unreachable.
+     * One GET across available mirrors with a brief retry on transient HTTP/network failures;
+     * throws the last failure when none answer so the screen can say the directory is unreachable.
      */
     private suspend fun get(path: String): JsonElement {
         var failure: Exception? = null
-        repeat(2) {
-            val base = host()
+        val hosts = candidateHosts()
+        val attempts = hosts + listOfNotNull(hosts.firstOrNull())
+        for ((idx, base) in attempts.withIndex()) {
             val req = Request.Builder().url(base + path)
                 .header("User-Agent", USER_AGENT)
                 .header("Accept", "application/json")
@@ -267,7 +449,9 @@ object RadioBrowserApi {
             try {
                 http.newCall(req).execute().use { r ->
                     if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
-                    return json.parseToJsonElement(r.body.string())
+                    val parsed = json.parseToJsonElement(r.body.string())
+                    resolvedHost = base
+                    return parsed
                 }
             } catch (e: java.io.IOException) {
                 failure = e
@@ -275,7 +459,8 @@ object RadioBrowserApi {
                 // Not JSON (a captive portal's page): kotlinx' SerializationException is one.
                 failure = e
             }
-            forgetHost()
+            forgetHost(base)
+            if (idx + 1 < attempts.size) kotlinx.coroutines.delay(100)
         }
         throw java.io.IOException("radio-browser.info did not answer", failure)
     }

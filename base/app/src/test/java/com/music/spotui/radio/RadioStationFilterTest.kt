@@ -53,11 +53,11 @@ class RadioStationFilterTest {
         assertEquals(2, firstOne.unplayable)
     }
 
-    @Test fun mergedNameAndCountryResultsDeduplicateWithoutDoubleCounting() {
+    @Test fun mergedNameAndCountryResultsDeduplicateWithoutDoubleCountingAndRankByVotes() {
         val byName = Json.parseToJsonElement(
             """
             [
-              {"stationuuid": "u1", "name": "Cool Radio Serbia", "url_resolved": "http://live.coolradio.rs/cool320"},
+              {"stationuuid": "u1", "name": "Low Vote Moldova", "url_resolved": "http://live.example.rs/1", "votes": 5},
               {"stationuuid": "bad", "name": "Broken RTSP", "url_resolved": "rtsp://bad.example.com/stream"}
             ]
             """,
@@ -65,15 +65,63 @@ class RadioStationFilterTest {
         val byCountry = Json.parseToJsonElement(
             """
             [
-              {"stationuuid": "u1", "name": "Cool Radio Serbia", "url_resolved": "http://live.coolradio.rs/cool320"},
-              {"stationuuid": "u2", "name": "Naxi Radio", "url_resolved": "http://naxi128.streaming.rs:9150/"},
+              {"stationuuid": "u1", "name": "Low Vote Moldova", "url_resolved": "http://live.example.rs/1", "votes": 5},
+              {"stationuuid": "u2", "name": "Aquarelle FM", "url_resolved": "http://naxi128.streaming.rs:9150/", "votes": 1843},
               {"stationuuid": "bad", "name": "Broken RTSP", "url_resolved": "rtsp://bad.example.com/stream"}
             ]
             """,
         ).jsonArray
-        val merged = RadioBrowserApi.mergeResults(byName, byCountry, limit = 10)
-        assertEquals(listOf("u1", "u2"), merged.stations.map { it.stationUuid })
+        val merged = RadioBrowserApi.mergeResults(byName, byCountry, limit = 1)
+        assertEquals(listOf("u2"), merged.stations.map { it.stationUuid })
         assertEquals(1, merged.unplayable)
+        val mergedAll = RadioBrowserApi.mergeResults(byName, byCountry, limit = 10)
+        assertEquals(listOf("u2", "u1"), mergedAll.stations.map { it.stationUuid })
+    }
+
+    @Test fun countryQueriesResolveAliasesAndLocalizedNames() {
+        assertEquals("MD", RadioBrowserApi.resolveCountryIso("Moldova"))
+        assertEquals("MD", RadioBrowserApi.resolveCountryIso("  moldavia "))
+        assertEquals("MD", RadioBrowserApi.resolveCountryIso("The Republic Of Moldova"))
+        assertEquals("RS", RadioBrowserApi.resolveCountryIso("Serbia"))
+        assertEquals("US", RadioBrowserApi.resolveCountryIso("USA"))
+        assertEquals("GB", RadioBrowserApi.resolveCountryIso("UK"))
+        assertEquals("KR", RadioBrowserApi.resolveCountryIso("South Korea"))
+        assertEquals("AE", RadioBrowserApi.resolveCountryIso("UAE"))
+        assertEquals(null, RadioBrowserApi.resolveCountryIso("Cool Radio"))
+        assertEquals(null, RadioBrowserApi.resolveCountryIso(""))
+    }
+
+    @Test fun rankStationsPrioritizesHealthPopularityExactNamesAndDeduplicatesClones() {
+        fun st(
+            id: String,
+            name: String,
+            votes: Int,
+            clicks: Int,
+            ok: Boolean = true,
+            favicon: String = "https://cdn.example.com/$id.png",
+            bitrate: Int = 128,
+            cc: String = "MD",
+        ) = RadioStation(
+            stationUuid = id, name = name, streamUrl = "https://stream.example.com/$id",
+            homepage = "", favicon = favicon, tags = listOf("pop"), country = "Moldova",
+            countryCode = cc, language = "ro", codec = "MP3", bitrateKbps = bitrate,
+            votes = votes, clickCount = clicks, lastCheckOk = ok,
+        )
+
+        // Exact/prefix name match leads non-country searches; broken/duplicate streams sink below distinct healthy ones.
+        val exact = st("1", "Kiss FM", votes = 50, clicks = 5)
+        val substring = st("2", "Best Kiss FM Mix", votes = 5000, clicks = 100)
+        val broken = st("3", "Kiss FM", votes = 9000, clicks = 500, ok = false)
+        val clone = st("4", "Kiss FM", votes = 20, clicks = 2, bitrate = 64)
+        val rankedSearch = RadioBrowserApi.rankStations(listOf(broken, clone, substring, exact), query = "Kiss FM", countryMode = false)
+        assertEquals(listOf("1", "2", "4", "3"), rankedSearch.map { it.stationUuid })
+
+        // Popular/country ranking balances all-time votes with active listener clicks and pushes low-bitrate duplicates down.
+        val activeHit = st("a", "Retro FM Moldova", votes = 639, clicks = 20)
+        val lowClicks = st("b", "Old Station", votes = 900, clicks = 0, favicon = "")
+        val dup = st("c", "Retro FM Moldova", votes = 300, clicks = 5, bitrate = 64)
+        val rankedCountry = RadioBrowserApi.rankStations(listOf(lowClicks, dup, activeHit), query = "Moldova", countryMode = true)
+        assertEquals(listOf("a", "b", "c"), rankedCountry.map { it.stationUuid })
     }
 
     @Test fun theCuratedStationsAllPlay() {

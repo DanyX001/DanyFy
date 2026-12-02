@@ -57,14 +57,12 @@ internal class LiveRadioState(query: String = "", genre: String = "") {
         error = false
         unplayable = 0
         if (q.isBlank() && g.isBlank()) {
-            // Curated picks show immediately, so "Popular" is never empty while the directory
-            // call is in flight (or if it fails); the live top stations are appended after,
-            // skipping any curated station the directory already returned.
+            // Show curated fallback immediately until the live directory list loads, then replace it
+            // with real popular stations ranked by health, votes, and active listener clicks.
             results = RadioBrowserApi.curatedPopular
             loading = true
-            ask { RadioBrowserApi.topStations() }?.let { top ->
-                val curatedNames = RadioBrowserApi.curatedPopular.map { it.name.lowercase() }.toSet()
-                results = RadioBrowserApi.curatedPopular + top.filter { it.name.lowercase() !in curatedNames }
+            ask { RadioBrowserApi.topStations() }?.takeIf { it.isNotEmpty() }?.let { top ->
+                results = top
             }
             loading = false
             return

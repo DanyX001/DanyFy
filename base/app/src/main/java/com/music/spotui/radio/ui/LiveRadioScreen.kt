@@ -84,7 +84,6 @@ fun LiveRadioScreen(navController: NavController) {
                     )
                     Text(stringResource(R.string.live_radio_title), color = AppText, fontSize = 26.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 16.dp))
-                    Text(stringResource(R.string.live_radio_subtitle), color = AppMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                     Spacer(Modifier.height(14.dp))
                     FindInListField(state.query, { state.query = it }, stringResource(R.string.live_radio_search_hint), Modifier.fillMaxWidth())
                     Spacer(Modifier.height(10.dp))
@@ -143,7 +142,7 @@ fun LiveRadioScreen(navController: NavController) {
                     Text(stringResource(R.string.live_radio_no_results), color = AppMuted, fontSize = 14.sp,
                         modifier = Modifier.fillMaxWidth().padding(32.dp), textAlign = TextAlign.Center)
                 }
-                else -> itemsIndexed(results.orEmpty(), key = { _, s -> s.stationUuid }) { _, s ->
+                else -> itemsIndexed(results.orEmpty(), key = { idx, s -> s.stationUuid.ifBlank { "idx:$idx:${s.streamUrl}" } }) { _, s ->
                     StationRow(s)
                 }
             }

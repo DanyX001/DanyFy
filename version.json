@@ -1,9 +1,9 @@
 {
-  "version": "1.0.251",
-  "versionCode": 251,
+  "version": "1.0.253",
+  "versionCode": 253,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.251-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.251-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.251-Universal.apk",
-  "notes": "- Playable HTTP Live Radio Stations: Added a scoped loopback RadioHttpRelay for external http:// internet radio streams (supporting Icecast, Shoutcast ICY 200 OK headers, progressive MP3/AAC, http->http/https redirects, and HTTP HLS .m3u8) while keeping cleartext traffic disabled app-wide and enforcing SafeNet private-IP protection\n- Improved Radio Search & Country Discovery: Searching a country name like \"serbia\" now queries /bycountry/ in parallel with station names and deduplicates results so Serbian and regional stations appear reliably\n- Accurate Unplayable Message: Updated lib_radio_unplayable to reflect only genuinely unsupported stream protocols instead of outdated http/HLS wording"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.253-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.253-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.253-Universal.apk",
+  "notes": "- Live Radio Country & Alias Search: Queries like \"Moldova\", \"Serbia\", \"USA\", \"UK\", \"South Korea\", and localized country names resolve cleanly to exact ISO country searches so every station in that country appears alongside name matches, plus dead fallback mirrors removed with automatic multi-mirror retry\n- Smarter Radio Sorting & Genre Chips: Popular stations replace the placeholder defaults once loaded and rank by stream health, votes, live listener activity, artwork, and bitrate; searches rank exact/prefix matches first, filter noise/country tags from genre chips, and push duplicate station clones down\n- Cleaner Live Radio Header: Removed the radio-browser.info directory source subtitle and tightened header spacing across Immersive and Classic UIs"
 }
