@@ -82,7 +82,7 @@ class Palette {
             if (!DanyFyRustAudio.available || bitmap.width <= 0 || bitmap.height <= 0 || bitmap.isRecycled) return null
             val scaled = try {
                 when {
-                    bitmap.width > RUST_PALETTE_PX || bitmap.height > RUST_PALETTE_PX ->
+                    (bitmap.width > RUST_PALETTE_PX * 2 || bitmap.height > RUST_PALETTE_PX * 2) ->
                         Bitmap.createScaledBitmap(bitmap, RUST_PALETTE_PX, RUST_PALETTE_PX, true)
                     bitmap.config != Bitmap.Config.ARGB_8888 ->
                         bitmap.copy(Bitmap.Config.ARGB_8888, false)

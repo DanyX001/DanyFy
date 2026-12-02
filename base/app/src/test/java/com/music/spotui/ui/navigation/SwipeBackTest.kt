@@ -1049,4 +1049,164 @@ class SwipeBackTest {
         assertEquals(0, cb.cancelled)
         assertFalse(SwipeBackState.interactive)
     }
+
+    @Test
+    fun settingsStackHostPushStartsOffscreenWithoutFrame0Flash() {
+        val stack = mutableStateListOf<SettingsPage>()
+        val playbackOffsets = mutableListOf<Float>()
+        var recordPlayback = false
+
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                SettingsStackHost(
+                    stack = stack,
+                    rootPage = SettingsPage.Root,
+                    depthOf = SettingsPage::depth,
+                    modifier = Modifier.width(360.dp).height(640.dp),
+                    onLayerOffsetFraction = { page, frac ->
+                        if (recordPlayback && page == SettingsPage.Playback) {
+                            playbackOffsets += frac
+                        }
+                    },
+                ) { p ->
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .testTag("push_${p.name}")
+                            .clickable {
+                                if (p == SettingsPage.Root) stack += SettingsPage.Playback
+                            },
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+
+        rule.mainClock.autoAdvance = false
+        try {
+            recordPlayback = true
+            rule.onNodeWithTag("push_Root").performTouchInput {
+                down(center)
+                advanceEventTime(20L)
+                up()
+            }
+            rule.runOnUiThread { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+            repeat(3) { rule.mainClock.advanceTimeByFrame() }
+            assertTrue("expected Playback layer drawn on frame 0: stack=${stack.toList()} offsets=$playbackOffsets", playbackOffsets.isNotEmpty())
+            assertTrue(
+                "Playback flashed near 0 on Frame 0 before sliding in: offsets=$playbackOffsets",
+                playbackOffsets.first() > 0.85f,
+            )
+            repeat(45) { rule.mainClock.advanceTimeByFrame() }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        rule.waitForIdle()
+
+        assertEquals(listOf(SettingsPage.Playback), stack.toList())
+        assertTrue("expected Playback to settle cleanly at 0f: ${playbackOffsets.last()}", playbackOffsets.last() <= 0.005f)
+    }
+
+    @Test
+    fun settingsStackHostClickDuringPredictiveCancelIsNeverDropped() {
+        val stack = mutableStateListOf(SettingsPage.Playback)
+        val crossfadeOffsets = mutableListOf<Float>()
+        var trackCrossfade = false
+
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                InteractiveSwipeBackContainer(
+                    enabled = true,
+                    modifier = Modifier.width(360.dp).height(640.dp).testTag("settingsCancelClick"),
+                ) {
+                    SettingsStackHost(
+                        stack = stack,
+                        rootPage = SettingsPage.Root,
+                        depthOf = SettingsPage::depth,
+                        onLayerOffsetFraction = { page, frac ->
+                            if (trackCrossfade && page == SettingsPage.Crossfade) {
+                                crossfadeOffsets += frac
+                            }
+                        },
+                    ) { p ->
+                        Box(Modifier.fillMaxSize().testTag("cancelClick_${p.name}"))
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+
+        rule.mainClock.autoAdvance = false
+        try {
+            // Peek partway back then release so predictive back cancel rewind starts.
+            rule.onNodeWithTag("settingsCancelClick").performTouchInput {
+                down(Offset(width * 0.10f, centerY))
+                repeat(4) { i ->
+                    advanceEventTime(30L)
+                    moveTo(Offset(width * 0.10f + width * 0.15f * (i + 1) / 4f, centerY))
+                }
+                advanceEventTime(100L)
+                up()
+            }
+            repeat(2) { rule.mainClock.advanceTimeByFrame() }
+
+            // Click a sub-setting immediately while cancel rewind is still active.
+            trackCrossfade = true
+            rule.runOnUiThread {
+                stack += SettingsPage.Crossfade
+            }
+            repeat(2) { rule.mainClock.advanceTimeByFrame() }
+            assertTrue("expected Crossfade transition to start even mid-cancel: $crossfadeOffsets", crossfadeOffsets.isNotEmpty())
+            assertTrue("expected Crossfade to start offscreen right: $crossfadeOffsets", crossfadeOffsets.first() > 0.80f)
+            repeat(45) { rule.mainClock.advanceTimeByFrame() }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        rule.waitForIdle()
+
+        assertEquals(listOf(SettingsPage.Playback, SettingsPage.Crossfade), stack.toList())
+        assertTrue("expected Crossfade to settle at 0f: ${crossfadeOffsets.last()}", crossfadeOffsets.last() <= 0.005f)
+    }
+
+    @Test
+    fun swipeRightEmitsImmediateProgressWithoutWarmupFreeze() {
+        val cb = registerBackRecorder()
+        SwipeBackState.navHostAttached = true
+        while (SwipeBackState.directBackDepth > 0) SwipeBackState.popDirectBack()
+
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                InteractiveSwipeBackContainer(
+                    enabled = true,
+                    modifier = Modifier.width(360.dp).height(640.dp).testTag("fastSwipe"),
+                ) {
+                    Box(Modifier.fillMaxSize())
+                }
+            }
+        }
+        rule.waitForIdle()
+
+        // Swipe only ~32 ms (< the old 56 ms navWarmupHolding freeze) and verify progress moves every step.
+        rule.onNodeWithTag("fastSwipe").performTouchInput {
+            down(Offset(width * 0.08f, centerY))
+            advanceEventTime(10L)
+            moveTo(Offset(width * 0.22f, centerY))
+            advanceEventTime(10L)
+            moveTo(Offset(width * 0.38f, centerY))
+            advanceEventTime(10L)
+            moveTo(Offset(width * 0.56f, centerY))
+        }
+        rule.waitForIdle()
+
+        assertEquals(1, cb.started)
+        assertTrue(
+            "expected immediate progressive updates without 56ms hold: ${cb.progresses}",
+            cb.progresses.size >= 3 && cb.progresses.last() > 0.30f,
+        )
+
+        rule.onNodeWithTag("fastSwipe").performTouchInput {
+            up()
+        }
+        rule.waitForIdle()
+    }
 }

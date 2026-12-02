@@ -249,6 +249,9 @@ private fun ExpandedTabs(
 
     val coroutineScope = rememberCoroutineScope()
     val pill = remember { GlassPillMotion(coroutineScope, selectedTabIndex.coerceAtLeast(0)) }
+    androidx.compose.runtime.DisposableEffect(pill) {
+        onDispose { pill.dispose() }
+    }
     pill.reduceMotion = reduceMotion
     // With Liquid Glass or live page Frost on, the lifted pill is a lens refracting the bar's glass
     // and its tabs (recorded below); otherwise, SmoothSelectionPill carries the whole motion.

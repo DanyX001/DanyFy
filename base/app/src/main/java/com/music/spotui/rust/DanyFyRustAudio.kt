@@ -111,4 +111,30 @@ object DanyFyRustAudio {
 
     @JvmStatic external fun nativeExtractArtworkColors(pixels: IntArray, width: Int, height: Int): IntArray?
     @JvmStatic external fun nativeBlurArgb(pixels: IntArray, width: Int, height: Int, radius: Int): Boolean
+    @JvmStatic external fun nativeDownscaleAndBlurArgb(
+        srcPixels: IntArray,
+        srcWidth: Int,
+        srcHeight: Int,
+        dstPixels: IntArray,
+        dstWidth: Int,
+        dstHeight: Int,
+        radius: Int,
+    ): Boolean
+
+    @JvmStatic external fun nativePillCreate(initialIndex: Int): Long
+    @JvmStatic external fun nativePillDestroy(handle: Long)
+    @JvmStatic external fun nativePillSnap(handle: Long, target: Int, out: FloatArray)
+    @JvmStatic external fun nativePillAnimateTo(handle: Long, next: Int)
+    @JvmStatic external fun nativePillStartDrag(handle: Long, reduceMotion: Boolean)
+    @JvmStatic external fun nativePillDragTo(handle: Long, position: Float, immediate: Boolean)
+    @JvmStatic external fun nativePillSetDragStretch(handle: Long, sx: Float, sy: Float)
+    @JvmStatic external fun nativePillRelease(handle: Long, next: Int)
+    @JvmStatic external fun nativePillStep(
+        handle: Long,
+        stepDp: Float,
+        reduceMotion: Boolean,
+        dt: Double,
+        now: Double,
+        out: FloatArray,
+    ): Boolean
 }

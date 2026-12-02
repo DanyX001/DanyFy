@@ -72,18 +72,47 @@ private class LayerBackdropNode(
 
     /** Until when the page counts as being used (a touch on it, see [onPointerEvent]): the glass follows it closely. */
     private var activeUntil = 0L
+    private var wakeJob: kotlinx.coroutines.Job? = null
+    private var pointerDownX = 0f
+    private var pointerDownY = 0f
+    private var pointerDragged = false
     private val touchWake = Channel<Unit>(Channel.CONFLATED)
 
-    // Seen first and never consumed: a scroll, a swipe of a row of cards or a tap is what changes the
-    // page without it redrawing itself, so the glass is refreshed quickly for a while after one.
+    // Seen first and never consumed: only wake fallback glass refreshes during an actual drag
+    // (carousels scrolling on HWUI RenderNodes), never firing blur storms on taps or stationary clicks.
     override fun onPointerEvent(
         pointerEvent: androidx.compose.ui.input.pointer.PointerEvent,
         pass: androidx.compose.ui.input.pointer.PointerEventPass,
         bounds: androidx.compose.ui.unit.IntSize,
     ) {
-        if (pass == androidx.compose.ui.input.pointer.PointerEventPass.Initial) {
-            activeUntil = android.os.SystemClock.uptimeMillis() + ACTIVE_MS
-            touchWake.trySend(Unit)
+        if (pass != androidx.compose.ui.input.pointer.PointerEventPass.Initial) return
+        val first = pointerEvent.changes.firstOrNull() ?: return
+        when (pointerEvent.type) {
+            androidx.compose.ui.input.pointer.PointerEventType.Press -> {
+                pointerDownX = first.position.x
+                pointerDownY = first.position.y
+                pointerDragged = false
+            }
+            androidx.compose.ui.input.pointer.PointerEventType.Move -> {
+                if (!pointerDragged) {
+                    val dx = first.position.x - pointerDownX
+                    val dy = first.position.y - pointerDownY
+                    if (dx * dx + dy * dy > DRAG_WAKE_SLOP_SQ) {
+                        pointerDragged = true
+                    }
+                }
+                if (pointerDragged) {
+                    activeUntil = android.os.SystemClock.uptimeMillis() + ACTIVE_MS
+                    touchWake.trySend(Unit)
+                }
+            }
+            androidx.compose.ui.input.pointer.PointerEventType.Release -> {
+                if (!pointerDragged) {
+                    activeUntil = 0L
+                } else {
+                    activeUntil = android.os.SystemClock.uptimeMillis() + RELEASE_COAST_MS
+                }
+            }
         }
     }
 
@@ -131,17 +160,19 @@ private class LayerBackdropNode(
         source.zIndex = currentValueOf(LocalBackdropSourceZIndex)
         backdrop.sources.add(source)
         backdrop.moves++
-        // Event-driven glass refresh: run a brief 4-frame settle on page attach, then stay asleep
-        // with 0% CPU/GPU usage at rest and wake only while touched ([ACTIVE_MS] fallback for
+        // Event-driven glass refresh: run a brief 2-frame settle on page attach, then stay asleep
+        // with 0% CPU/GPU usage at rest and wake only after an actual drag ([ACTIVE_MS] fallback for
         // child horizontal carousels whose hardware layer scrolls independently).
-        coroutineScope.launch {
-            repeat(4) {
+        wakeJob?.cancel()
+        wakeJob = coroutineScope.launch {
+            repeat(2) {
                 androidx.compose.runtime.withFrameNanos { }
                 (registeredIn ?: backdrop).moves++
             }
             for (wake in touchWake) {
                 while (android.os.SystemClock.uptimeMillis() < activeUntil) {
                     kotlinx.coroutines.delay(REFRESH_MS)
+                    if (android.os.SystemClock.uptimeMillis() >= activeUntil) break
                     androidx.compose.runtime.withFrameNanos { }
                     (registeredIn ?: backdrop).moves++
                 }
@@ -163,6 +194,9 @@ private class LayerBackdropNode(
     }
 
     override fun onDetach() {
+        wakeJob?.cancel()
+        wakeJob = null
+        activeUntil = 0L
         registeredIn?.retire(source)
         registeredIn = null
         source.coordinates = null
@@ -171,8 +205,14 @@ private class LayerBackdropNode(
     }
 }
 
-/** How often, while touched, the glass refreshes for child carousels whose hardware layer moves independently. */
+/** How often, while dragging/coasting, the glass refreshes for child carousels whose hardware layer moves independently. */
 private const val REFRESH_MS = 64L
 
-/** How long after a touch input the fallback carousel refresh stays awake before sleeping. */
-private const val ACTIVE_MS = 1_200L
+/** Brief coast window while actively dragging or flinging a child carousel. */
+private const val ACTIVE_MS = 380L
+
+/** Short settle after finger release on a real drag. */
+private const val RELEASE_COAST_MS = 260L
+
+/** Minimum movement squared (8 px) before wake pulses activate so ordinary clicks trigger 0 extra blur passes. */
+private const val DRAG_WAKE_SLOP_SQ = 64f

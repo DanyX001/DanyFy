@@ -121,4 +121,61 @@ class DanyFyRustAudioTest {
             DanyFyRustAudio.nativeSoundCheckDestroy(handle)
         }
     }
+
+    @Test
+    fun nativeDownscaleAndBlurProcessesLargeBitmapsInSinglePass() {
+        val sw = 96
+        val sh = 96
+        val src = IntArray(sw * sh) { i ->
+            val x = i % sw
+            val y = i / sw
+            if (x < sw / 2 && y < sh / 2) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
+        }
+        val dw = 24
+        val dh = 24
+        val dst = IntArray(dw * dh)
+        assertTrue(DanyFyRustAudio.nativeDownscaleAndBlurArgb(src, sw, sh, dst, dw, dh, 4))
+        val cornerR = (dst[2 * dw + 2] ushr 16) and 0xFF
+        val midR = (dst[12 * dw + 12] ushr 16) and 0xFF
+        val farR = (dst[22 * dw + 22] ushr 16) and 0xFF
+        assertTrue("expected gradient from white quadrant to dark: corner=$cornerR mid=$midR far=$farR", cornerR > midR && midR > farR)
+        assertEquals(0xFF, (dst[0] ushr 24) and 0xFF)
+    }
+
+    @Test
+    fun nativeGlassPillEngineSolvesTravelAndSquashZeroAlloc() {
+        val handle = DanyFyRustAudio.nativePillCreate(0)
+        assertTrue(handle != 0L)
+        try {
+            val out = FloatArray(9)
+            DanyFyRustAudio.nativePillAnimateTo(handle, 2)
+            var active = true
+            var now = 0.0
+            for (step in 0 until 240) {
+                now += 1.0 / 120.0
+                active = DanyFyRustAudio.nativePillStep(handle, 96f, false, 1.0 / 120.0, now, out)
+                if (!active) break
+            }
+            assertFalse("pill should settle smoothly", active)
+            assertEquals(2f, out[0], 0.01f)
+            assertEquals(1f, out[8], 0.01f)
+
+            DanyFyRustAudio.nativePillStartDrag(handle, false)
+            DanyFyRustAudio.nativePillSetDragStretch(handle, 0.07f, -0.02f)
+            DanyFyRustAudio.nativePillDragTo(handle, 1.4f, true)
+            DanyFyRustAudio.nativePillStep(handle, 96f, false, 1.0 / 120.0, now + 0.008, out)
+            assertEquals(1.4f, out[0], 0.02f)
+            assertEquals(0.07f, out[5], 0.001f)
+
+            DanyFyRustAudio.nativePillRelease(handle, 1)
+            for (step in 0 until 240) {
+                now += 1.0 / 120.0
+                if (!DanyFyRustAudio.nativePillStep(handle, 96f, false, 1.0 / 120.0, now, out)) break
+            }
+            assertEquals(1f, out[0], 0.01f)
+            assertEquals(0f, out[5], 0.001f)
+        } finally {
+            DanyFyRustAudio.nativePillDestroy(handle)
+        }
+    }
 }

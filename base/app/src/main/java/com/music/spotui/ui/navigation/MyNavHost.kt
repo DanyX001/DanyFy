@@ -452,11 +452,6 @@ private fun NavGraphBuilder.page(
                 scope.transition.targetState == EnterExitState.PostExit
         }
     }
-    LaunchedEffect(SwipeBackState.interactive, scope.transition.targetState) {
-        if (SwipeBackState.interactive && scope.transition.targetState == EnterExitState.PostExit) {
-            SwipeBackState.navSeekPrepared = true
-        }
-    }
     val isPopIncoming: () -> Boolean = remember(scope) {
         {
             (IFade.slidePop || SwipeBackState.interactive) &&

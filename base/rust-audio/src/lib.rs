@@ -17,6 +17,7 @@ pub type jbyte = i8;
 pub type jint = i32;
 pub type jlong = i64;
 pub type jfloat = f32;
+pub type jdouble = f64;
 pub type jsize = jint;
 pub type jobject = *mut c_void;
 pub type jclass = jobject;
@@ -42,6 +43,7 @@ const IDX_GET_FLOAT_ARRAY_REGION: usize = 205;
 const IDX_SET_BYTE_ARRAY_REGION: usize = 208;
 const IDX_SET_INT_ARRAY_REGION: usize = 211;
 const IDX_SET_LONG_ARRAY_REGION: usize = 212;
+const IDX_SET_FLOAT_ARRAY_REGION: usize = 213;
 const IDX_GET_DIRECT_BUFFER_ADDRESS: usize = 230;
 
 unsafe fn jni_new_string_utf(env: JNIEnv, utf: *const u8) -> jstring {
@@ -95,6 +97,12 @@ unsafe fn jni_set_int_array_region(env: JNIEnv, array: jintArray, start: jsize, 
 unsafe fn jni_set_long_array_region(env: JNIEnv, array: jlongArray, start: jsize, len: jsize, buf: *const jlong) {
     let f: unsafe extern "C" fn(JNIEnv, jlongArray, jsize, jsize, *const jlong) =
         std::mem::transmute(*(*env).add(IDX_SET_LONG_ARRAY_REGION));
+    f(env, array, start, len, buf);
+}
+
+unsafe fn jni_set_float_array_region(env: JNIEnv, array: jfloatArray, start: jsize, len: jsize, buf: *const jfloat) {
+    let f: unsafe extern "C" fn(JNIEnv, jfloatArray, jsize, jsize, *const jfloat) =
+        std::mem::transmute(*(*env).add(IDX_SET_FLOAT_ARRAY_REGION));
     f(env, array, start, len, buf);
 }
 
@@ -2573,14 +2581,76 @@ pub fn extract_artwork_colors(pixels: &[i32]) -> [i32; 6] {
     out
 }
 
-/// Fast 3-pass separable box blur with clamp-to-edge on packed ARGB pixels (`O(W * H)` independent of radius).
+/// Fast area-box downscale on packed ARGB pixels into `dst` (`dst_w x dst_h`).
+pub fn downscale_argb_box(
+    src: &[i32],
+    src_w: usize,
+    src_h: usize,
+    dst: &mut [i32],
+    dst_w: usize,
+    dst_h: usize,
+) {
+    if src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0 {
+        return;
+    }
+    if src.len() < src_w * src_h || dst.len() < dst_w * dst_h {
+        return;
+    }
+    if src_w == dst_w && src_h == dst_h {
+        let n = dst_w * dst_h;
+        dst[..n].copy_from_slice(&src[..n]);
+        return;
+    }
+    for dy in 0..dst_h {
+        let sy0 = dy * src_h / dst_h;
+        let sy1 = ((dy + 1) * src_h / dst_h).max(sy0 + 1).min(src_h);
+        for dx in 0..dst_w {
+            let sx0 = dx * src_w / dst_w;
+            let sx1 = ((dx + 1) * src_w / dst_w).max(sx0 + 1).min(src_w);
+            let mut sa = 0u32;
+            let mut sr = 0u32;
+            let mut sg = 0u32;
+            let mut sb = 0u32;
+            let mut count = 0u32;
+            for sy in sy0..sy1 {
+                let row = &src[sy * src_w..];
+                for sx in sx0..sx1 {
+                    let px = row[sx];
+                    sa += ((px >> 24) & 0xFF) as u32;
+                    sr += ((px >> 16) & 0xFF) as u32;
+                    sg += ((px >> 8) & 0xFF) as u32;
+                    sb += (px & 0xFF) as u32;
+                    count += 1;
+                }
+            }
+            let half = count / 2;
+            dst[dy * dst_w + dx] = ((((sa + half) / count) as i32) << 24)
+                | ((((sr + half) / count) as i32) << 16)
+                | ((((sg + half) / count) as i32) << 8)
+                | (((sb + half) / count) as i32);
+        }
+    }
+}
+
+/// Fast 3-pass separable box blur with clamp-to-edge on packed ARGB pixels (`O(W * H)` independent of radius),
+/// using exact 64-bit reciprocal multiply-shift instead of integer division in the inner pixel loop.
 pub fn blur_argb_in_place(pixels: &mut [i32], width: usize, height: usize, radius: i32) {
     if width < 2 || height < 2 || radius <= 0 || pixels.len() < width * height {
         return;
     }
     let rad = (radius as usize).min(width.max(height));
-    let div = (rad * 2 + 1) as u32;
-    let mut line = vec![0i32; width.max(height)];
+    let div = (rad * 2 + 1) as u64;
+    let half = (div >> 1) as u64;
+    // ceil(2^32 / div): exact for all channel sums in this bounded 8-bit sliding window.
+    let recip = ((1u64 << 32) + div - 1) / div;
+    let max_dim = width.max(height);
+    let mut stack_line = [0i32; 512];
+    let mut heap_line = if max_dim > 512 { vec![0i32; max_dim] } else { Vec::new() };
+    let line: &mut [i32] = if max_dim <= 512 {
+        &mut stack_line[..max_dim]
+    } else {
+        heap_line.as_mut_slice()
+    };
 
     for _pass in 0..3 {
         // Horizontal pass
@@ -2589,33 +2659,33 @@ pub fn blur_argb_in_place(pixels: &mut [i32], width: usize, height: usize, radiu
             let row = &mut pixels[row_off..row_off + width];
             line[..width].copy_from_slice(row);
 
-            let mut sa = 0u32;
-            let mut sr = 0u32;
-            let mut sg = 0u32;
-            let mut sb = 0u32;
+            let mut sa = 0u64;
+            let mut sr = 0u64;
+            let mut sg = 0u64;
+            let mut sb = 0u64;
             for k in -(rad as isize)..=(rad as isize) {
                 let x = k.clamp(0, (width - 1) as isize) as usize;
                 let px = line[x];
-                sa += ((px >> 24) & 0xFF) as u32;
-                sr += ((px >> 16) & 0xFF) as u32;
-                sg += ((px >> 8) & 0xFF) as u32;
-                sb += (px & 0xFF) as u32;
+                sa += ((px >> 24) & 0xFF) as u64;
+                sr += ((px >> 16) & 0xFF) as u64;
+                sg += ((px >> 8) & 0xFF) as u64;
+                sb += (px & 0xFF) as u64;
             }
             for x in 0..width {
-                let a = (sa + div / 2) / div;
-                let r = (sr + div / 2) / div;
-                let g = (sg + div / 2) / div;
-                let b = (sb + div / 2) / div;
-                row[x] = ((a as i32) << 24) | ((r as i32) << 16) | ((g as i32) << 8) | (b as i32);
+                let a = (((sa + half) * recip) >> 32) as i32;
+                let r = (((sr + half) * recip) >> 32) as i32;
+                let g = (((sg + half) * recip) >> 32) as i32;
+                let b = (((sb + half) * recip) >> 32) as i32;
+                row[x] = (a << 24) | (r << 16) | (g << 8) | b;
 
                 let add_x = (x + rad + 1).min(width - 1);
                 let rem_x = if x >= rad { x - rad } else { 0 };
                 let p_add = line[add_x];
                 let p_rem = line[rem_x];
-                sa = sa + (((p_add >> 24) & 0xFF) as u32) - (((p_rem >> 24) & 0xFF) as u32);
-                sr = sr + (((p_add >> 16) & 0xFF) as u32) - (((p_rem >> 16) & 0xFF) as u32);
-                sg = sg + (((p_add >> 8) & 0xFF) as u32) - (((p_rem >> 8) & 0xFF) as u32);
-                sb = sb + ((p_add & 0xFF) as u32) - ((p_rem & 0xFF) as u32);
+                sa = sa + (((p_add >> 24) & 0xFF) as u64) - (((p_rem >> 24) & 0xFF) as u64);
+                sr = sr + (((p_add >> 16) & 0xFF) as u64) - (((p_rem >> 16) & 0xFF) as u64);
+                sg = sg + (((p_add >> 8) & 0xFF) as u64) - (((p_rem >> 8) & 0xFF) as u64);
+                sb = sb + ((p_add & 0xFF) as u64) - ((p_rem & 0xFF) as u64);
             }
         }
 
@@ -2624,34 +2694,33 @@ pub fn blur_argb_in_place(pixels: &mut [i32], width: usize, height: usize, radiu
             for y in 0..height {
                 line[y] = pixels[y * width + x];
             }
-            let mut sa = 0u32;
-            let mut sr = 0u32;
-            let mut sg = 0u32;
-            let mut sb = 0u32;
+            let mut sa = 0u64;
+            let mut sr = 0u64;
+            let mut sg = 0u64;
+            let mut sb = 0u64;
             for k in -(rad as isize)..=(rad as isize) {
                 let y = k.clamp(0, (height - 1) as isize) as usize;
                 let px = line[y];
-                sa += ((px >> 24) & 0xFF) as u32;
-                sr += ((px >> 16) & 0xFF) as u32;
-                sg += ((px >> 8) & 0xFF) as u32;
-                sb += (px & 0xFF) as u32;
+                sa += ((px >> 24) & 0xFF) as u64;
+                sr += ((px >> 16) & 0xFF) as u64;
+                sg += ((px >> 8) & 0xFF) as u64;
+                sb += (px & 0xFF) as u64;
             }
             for y in 0..height {
-                let a = (sa + div / 2) / div;
-                let r = (sr + div / 2) / div;
-                let g = (sg + div / 2) / div;
-                let b = (sb + div / 2) / div;
-                pixels[y * width + x] =
-                    ((a as i32) << 24) | ((r as i32) << 16) | ((g as i32) << 8) | (b as i32);
+                let a = (((sa + half) * recip) >> 32) as i32;
+                let r = (((sr + half) * recip) >> 32) as i32;
+                let g = (((sg + half) * recip) >> 32) as i32;
+                let b = (((sb + half) * recip) >> 32) as i32;
+                pixels[y * width + x] = (a << 24) | (r << 16) | (g << 8) | b;
 
                 let add_y = (y + rad + 1).min(height - 1);
                 let rem_y = if y >= rad { y - rad } else { 0 };
                 let p_add = line[add_y];
                 let p_rem = line[rem_y];
-                sa = sa + (((p_add >> 24) & 0xFF) as u32) - (((p_rem >> 24) & 0xFF) as u32);
-                sr = sr + (((p_add >> 16) & 0xFF) as u32) - (((p_rem >> 16) & 0xFF) as u32);
-                sg = sg + (((p_add >> 8) & 0xFF) as u32) - (((p_rem >> 8) & 0xFF) as u32);
-                sb = sb + ((p_add & 0xFF) as u32) - ((p_rem & 0xFF) as u32);
+                sa = sa + (((p_add >> 24) & 0xFF) as u64) - (((p_rem >> 24) & 0xFF) as u64);
+                sr = sr + (((p_add >> 16) & 0xFF) as u64) - (((p_rem >> 16) & 0xFF) as u64);
+                sg = sg + (((p_add >> 8) & 0xFF) as u64) - (((p_rem >> 8) & 0xFF) as u64);
+                sb = sb + ((p_add & 0xFF) as u64) - ((p_rem & 0xFF) as u64);
             }
         }
     }
@@ -2668,14 +2737,28 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeExtrac
     if pixels_arr.is_null() || width <= 0 || height <= 0 {
         return ptr::null_mut();
     }
+    let w = width as usize;
+    let h = height as usize;
     let arr_len = jni_get_array_length(env, pixels_arr).max(0) as usize;
-    let need = (width as usize).saturating_mul(height as usize).min(arr_len);
+    let need = w.saturating_mul(h).min(arr_len);
     if need == 0 {
         return ptr::null_mut();
     }
-    let mut pixels = vec![0i32; need];
+    let mut stack_buf = [0i32; 8192];
+    let mut heap_buf = if need > 8192 { vec![0i32; need] } else { Vec::new() };
+    let pixels: &mut [i32] = if need <= 8192 {
+        &mut stack_buf[..need]
+    } else {
+        heap_buf.as_mut_slice()
+    };
     jni_get_int_array_region(env, pixels_arr, 0, need as jsize, pixels.as_mut_ptr());
-    let colors = extract_artwork_colors(&pixels);
+    let colors = if w > 48 || h > 48 {
+        let mut small = [0i32; 48 * 48];
+        downscale_argb_box(pixels, w, h, &mut small, 48, 48);
+        extract_artwork_colors(&small)
+    } else {
+        extract_artwork_colors(pixels)
+    };
     let out = jni_new_int_array(env, colors.len() as jsize);
     if !out.is_null() {
         jni_set_int_array_region(env, out, 0, colors.len() as jsize, colors.as_ptr());
@@ -2702,11 +2785,595 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeBlurAr
     if need == 0 || arr_len < need {
         return JNI_FALSE;
     }
-    let mut pixels = vec![0i32; need];
+    let mut stack_buf = [0i32; 8192];
+    let mut heap_buf = if need > 8192 { vec![0i32; need] } else { Vec::new() };
+    let pixels: &mut [i32] = if need <= 8192 {
+        &mut stack_buf[..need]
+    } else {
+        heap_buf.as_mut_slice()
+    };
     jni_get_int_array_region(env, pixels_arr, 0, need as jsize, pixels.as_mut_ptr());
-    blur_argb_in_place(&mut pixels, w, h, radius);
+    blur_argb_in_place(pixels, w, h, radius);
     jni_set_int_array_region(env, pixels_arr, 0, need as jsize, pixels.as_ptr());
     JNI_TRUE
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeDownscaleAndBlurArgb(
+    env: JNIEnv,
+    _class: jclass,
+    src_arr: jintArray,
+    src_w: jint,
+    src_h: jint,
+    dst_arr: jintArray,
+    dst_w: jint,
+    dst_h: jint,
+    radius: jint,
+) -> jboolean {
+    if src_arr.is_null() || dst_arr.is_null() || src_w <= 0 || src_h <= 0 || dst_w <= 1 || dst_h <= 1 || radius <= 0 {
+        return JNI_FALSE;
+    }
+    let sw = src_w as usize;
+    let sh = src_h as usize;
+    let dw = dst_w as usize;
+    let dh = dst_h as usize;
+    let src_need = sw.saturating_mul(sh);
+    let dst_need = dw.saturating_mul(dh);
+    if src_need == 0 || dst_need == 0 {
+        return JNI_FALSE;
+    }
+    let src_len = jni_get_array_length(env, src_arr).max(0) as usize;
+    let dst_len = jni_get_array_length(env, dst_arr).max(0) as usize;
+    if src_len < src_need || dst_len < dst_need {
+        return JNI_FALSE;
+    }
+    let mut src_heap = if src_need > 8192 { vec![0i32; src_need] } else { Vec::new() };
+    let mut src_stack = [0i32; 8192];
+    let src: &mut [i32] = if src_need <= 8192 {
+        &mut src_stack[..src_need]
+    } else {
+        src_heap.as_mut_slice()
+    };
+    let mut dst_heap = if dst_need > 8192 { vec![0i32; dst_need] } else { Vec::new() };
+    let mut dst_stack = [0i32; 8192];
+    let dst: &mut [i32] = if dst_need <= 8192 {
+        &mut dst_stack[..dst_need]
+    } else {
+        dst_heap.as_mut_slice()
+    };
+    jni_get_int_array_region(env, src_arr, 0, src_need as jsize, src.as_mut_ptr());
+    downscale_argb_box(src, sw, sh, dst, dw, dh);
+    blur_argb_in_place(dst, dw, dh, radius);
+    jni_set_int_array_region(env, dst_arr, 0, dst_need as jsize, dst.as_ptr());
+    JNI_TRUE
+}
+
+// ============================================================================
+// 8. Native Zero-Alloc Liquid Glass Pill Spring & Squash Physics Engine
+// ============================================================================
+
+const PILL_TRAVEL_STIFFNESS: f64 = 280.0;
+const PILL_TRAVEL_DAMPING: f64 = 31.4;
+const PILL_LIFT_STIFFNESS: f64 = 250.0;
+const PILL_LIFT_DAMPING_X: f64 = 27.0;
+const PILL_LIFT_DAMPING_Y: f64 = 27.0;
+const PILL_MATERIAL_STIFFNESS: f64 = 1000.0;
+const PILL_MATERIAL_DAMPING: f64 = 63.3;
+const PILL_HANDOVER_START: f64 = 0.92;
+const PILL_HANDOVER_TAU: f64 = 0.09;
+const PILL_GLASS_RETURN_TAU: f64 = 0.05;
+const PILL_STRETCH_RETURN_TAU: f64 = 0.06;
+const PILL_FOLLOW_TAU: f64 = 0.022;
+const PILL_SIGN_TAU: f64 = 0.25;
+
+const SQUASH_CAP: usize = 32;
+const SQUASH_WINDOW: f64 = 0.3;
+const SQUASH_SENSITIVITY: f64 = 0.00007;
+const SQUASH_MAX_DEF: f64 = 0.05;
+const SQUASH_RESPONSE_TIME: f64 = 0.18;
+
+pub struct RustGlassPill {
+    index: i32,
+    travel_pos: f64,
+    travel_vel: f64,
+    travel_target: f64,
+    travel_from: f64,
+    travel_active: bool,
+    lifted: bool,
+    lift_x_pos: f64,
+    lift_x_vel: f64,
+    lift_y_pos: f64,
+    lift_y_vel: f64,
+    lift_pos: f64,
+    lift_vel: f64,
+    dragging: bool,
+    drag_target: f64,
+    drag_follow: f64,
+    travel_sign: f64,
+    travel_sign_eased: f64,
+    handover: f64,
+    squash: f64,
+    stretch_x_val: f64,
+    stretch_y_val: f64,
+    stretch_x_target: f64,
+    stretch_y_target: f64,
+    sq_xs: [f64; SQUASH_CAP],
+    sq_ts: [f64; SQUASH_CAP],
+    sq_head: usize,
+    sq_count: usize,
+    sq_tracking: bool,
+    sq_value: f64,
+}
+
+impl RustGlassPill {
+    pub fn new(initial_index: i32) -> Self {
+        let p = initial_index as f64;
+        Self {
+            index: initial_index,
+            travel_pos: p,
+            travel_vel: 0.0,
+            travel_target: p,
+            travel_from: p,
+            travel_active: false,
+            lifted: false,
+            lift_x_pos: 0.0,
+            lift_x_vel: 0.0,
+            lift_y_pos: 0.0,
+            lift_y_vel: 0.0,
+            lift_pos: 0.0,
+            lift_vel: 0.0,
+            dragging: false,
+            drag_target: 0.0,
+            drag_follow: 0.0,
+            travel_sign: 0.0,
+            travel_sign_eased: 0.0,
+            handover: 1.0,
+            squash: 0.0,
+            stretch_x_val: 0.0,
+            stretch_y_val: 0.0,
+            stretch_x_target: 0.0,
+            stretch_y_target: 0.0,
+            sq_xs: [0.0; SQUASH_CAP],
+            sq_ts: [0.0; SQUASH_CAP],
+            sq_head: 0,
+            sq_count: 0,
+            sq_tracking: false,
+            sq_value: 0.0,
+        }
+    }
+
+    #[inline(always)]
+    fn spring_step(x: f64, vel: f64, target: f64, dt: f64, stiffness: f64, damping: f64) -> (f64, f64) {
+        let mut t = dt;
+        let mut px = x;
+        let mut pv = vel;
+        while t > 0.0 {
+            let step = if t > 1.0 / 240.0 { 1.0 / 240.0 } else { t };
+            let accel = -stiffness * (px - target) - damping * pv;
+            pv += accel * step;
+            px += pv * step;
+            t -= step;
+        }
+        (px, pv)
+    }
+
+    #[inline(always)]
+    fn step_lift(x: f64, vel: f64, target: f64, dt: f64, stiffness: f64, damping: f64) -> (f64, f64) {
+        let (px, pv) = Self::spring_step(x, vel, target, dt, stiffness, damping);
+        if (px - target).abs() < 0.0008 && pv.abs() < 0.01 {
+            (target, 0.0)
+        } else {
+            (px, pv)
+        }
+    }
+
+    #[inline(always)]
+    fn sign_of(span: f64) -> f64 {
+        if span.abs() < 1e-6 { 0.0 } else if span > 0.0 { 1.0 } else { -1.0 }
+    }
+
+    fn sq_stop(&mut self) {
+        self.sq_tracking = false;
+        self.sq_head = 0;
+        self.sq_count = 0;
+        self.sq_value = 0.0;
+    }
+
+    fn sq_track(&mut self, x: f64, now: f64, dt: f64) -> f64 {
+        if !self.sq_tracking {
+            return self.sq_value;
+        }
+        if self.sq_count == SQUASH_CAP {
+            self.sq_head = (self.sq_head + 1) % SQUASH_CAP;
+            self.sq_count -= 1;
+        }
+        let tail = (self.sq_head + self.sq_count) % SQUASH_CAP;
+        self.sq_xs[tail] = x;
+        self.sq_ts[tail] = now;
+        self.sq_count += 1;
+        let cutoff = now - SQUASH_WINDOW;
+        while self.sq_count > 0 && self.sq_ts[self.sq_head] < cutoff {
+            self.sq_head = (self.sq_head + 1) % SQUASH_CAP;
+            self.sq_count -= 1;
+        }
+        let raw = (self.sq_avg_accel() * SQUASH_SENSITIVITY).clamp(-SQUASH_MAX_DEF, SQUASH_MAX_DEF);
+        let ease = (dt / SQUASH_RESPONSE_TIME).clamp(0.0, 1.0);
+        self.sq_value += (raw - self.sq_value) * ease;
+        self.sq_value
+    }
+
+    fn sq_avg_accel(&self) -> f64 {
+        if self.sq_count < 3 {
+            return 0.0;
+        }
+        let mut total = 0.0;
+        let mut accel_count = 0u32;
+        let mut has_prev = false;
+        let mut prev_vel = 0.0;
+        let mut prev_t_mid = 0.0;
+        for i in 1..self.sq_count {
+            let prev_idx = (self.sq_head + i - 1) % SQUASH_CAP;
+            let curr_idx = (self.sq_head + i) % SQUASH_CAP;
+            let dt1 = self.sq_ts[curr_idx] - self.sq_ts[prev_idx];
+            if dt1 <= 0.0 {
+                continue;
+            }
+            let vel = (self.sq_xs[curr_idx] - self.sq_xs[prev_idx]) / dt1;
+            let t_mid = (self.sq_ts[curr_idx] + self.sq_ts[prev_idx]) * 0.5;
+            if has_prev {
+                let dtv = t_mid - prev_t_mid;
+                if dtv > 0.0 {
+                    total += (vel - prev_vel) / dtv;
+                    accel_count += 1;
+                }
+            }
+            has_prev = true;
+            prev_vel = vel;
+            prev_t_mid = t_mid;
+        }
+        if accel_count == 0 { 0.0 } else { total / (accel_count as f64) }
+    }
+
+    pub fn snap_to(&mut self, target: i32, out: &mut [f32; 9]) {
+        self.index = target;
+        let p = target as f64;
+        self.travel_pos = p;
+        self.travel_target = p;
+        self.travel_from = p;
+        self.travel_vel = 0.0;
+        self.travel_active = false;
+        self.dragging = false;
+        self.lifted = false;
+        self.lift_x_pos = 0.0;
+        self.lift_x_vel = 0.0;
+        self.lift_y_pos = 0.0;
+        self.lift_y_vel = 0.0;
+        self.lift_pos = 0.0;
+        self.lift_vel = 0.0;
+        self.handover = 1.0;
+        self.squash = 0.0;
+        self.sq_stop();
+        self.stretch_x_val = 0.0;
+        self.stretch_y_val = 0.0;
+        self.stretch_x_target = 0.0;
+        self.stretch_y_target = 0.0;
+        self.travel_sign = 0.0;
+        self.travel_sign_eased = 0.0;
+        self.write_out(out, true);
+    }
+
+    pub fn animate_to(&mut self, next: i32) {
+        self.index = next;
+        self.travel_active = true;
+        self.lifted = true;
+        self.travel_from = self.travel_pos;
+        self.travel_target = next as f64;
+        self.travel_sign = Self::sign_of(self.travel_target - self.travel_from);
+    }
+
+    pub fn start_drag(&mut self, reduce_motion: bool) {
+        self.dragging = true;
+        self.travel_active = false;
+        self.lifted = !reduce_motion;
+        self.travel_sign = 0.0;
+        self.drag_follow = self.travel_pos;
+        self.drag_target = self.travel_pos;
+        self.travel_vel = 0.0;
+    }
+
+    pub fn drag_to(&mut self, position: f64, immediate: bool) {
+        if !self.dragging {
+            return;
+        }
+        self.drag_target = position;
+        if immediate {
+            self.drag_follow = position;
+        }
+    }
+
+    pub fn set_stretch(&mut self, sx: f64, sy: f64) {
+        let cx = sx.clamp(-0.10, 0.10);
+        let cy = sy.clamp(-0.10, 0.10);
+        self.stretch_x_target = cx;
+        self.stretch_y_target = cy;
+        if self.dragging {
+            self.stretch_x_val = cx;
+            self.stretch_y_val = cy;
+        }
+    }
+
+    pub fn release(&mut self, next: i32) {
+        if !self.dragging {
+            return;
+        }
+        let from = self.drag_follow;
+        self.dragging = false;
+        self.stretch_x_target = 0.0;
+        self.stretch_y_target = 0.0;
+        self.index = next;
+        self.travel_active = true;
+        self.travel_pos = from;
+        self.travel_vel = 0.0;
+        self.travel_from = from;
+        self.travel_target = next as f64;
+        self.travel_sign = Self::sign_of(self.travel_target - self.travel_from);
+    }
+
+    pub fn tick(&mut self, step_dp: f64, reduce_motion: bool, dt: f64, now: f64, out: &mut [f32; 9]) -> bool {
+        let mut travel_settled = true;
+        if self.travel_active {
+            let (tp, tv) = Self::spring_step(
+                self.travel_pos,
+                self.travel_vel,
+                self.travel_target,
+                dt,
+                PILL_TRAVEL_STIFFNESS,
+                PILL_TRAVEL_DAMPING,
+            );
+            self.travel_pos = tp;
+            self.travel_vel = tv;
+            travel_settled = (tp - self.travel_target).abs() < 0.003 && tv.abs() < 0.05;
+            if travel_settled {
+                self.travel_pos = self.travel_target;
+                self.travel_vel = 0.0;
+            }
+        }
+
+        if self.dragging {
+            if reduce_motion {
+                self.drag_follow = self.drag_target;
+            } else {
+                self.drag_follow += (self.drag_target - self.drag_follow) * (1.0 - (-dt / PILL_FOLLOW_TAU).exp());
+            }
+        }
+
+        let span = (self.travel_target - self.travel_from).abs();
+        let travel_prog = if span < 1e-6 {
+            1.0
+        } else {
+            (1.0 - (self.travel_target - self.travel_pos).abs() / span).clamp(0.0, 1.0)
+        };
+        if !self.dragging && (travel_settled || travel_prog >= PILL_HANDOVER_START) {
+            self.lifted = false;
+        }
+        let lift_target = if self.lifted { 1.0 } else { 0.0 };
+        let (lx, lxv) = Self::step_lift(self.lift_x_pos, self.lift_x_vel, lift_target, dt, PILL_LIFT_STIFFNESS, PILL_LIFT_DAMPING_X);
+        self.lift_x_pos = lx;
+        self.lift_x_vel = lxv;
+        let (ly, lyv) = Self::step_lift(self.lift_y_pos, self.lift_y_vel, lift_target, dt, PILL_LIFT_STIFFNESS, PILL_LIFT_DAMPING_Y);
+        self.lift_y_pos = ly;
+        self.lift_y_vel = lyv;
+        let (lp, lpv) = Self::step_lift(self.lift_pos, self.lift_vel, lift_target, dt, PILL_MATERIAL_STIFFNESS, PILL_MATERIAL_DAMPING);
+        self.lift_pos = lp;
+        self.lift_vel = lpv;
+        let lift_settled = !self.lifted && lx == 0.0 && ly == 0.0 && lp == 0.0;
+
+        if self.travel_active && travel_settled && lift_settled && !self.dragging {
+            self.travel_active = false;
+        }
+
+        let frac = if self.dragging { self.drag_follow } else { self.travel_pos };
+        if step_dp > 0.0 {
+            if !self.sq_tracking {
+                self.sq_head = 0;
+                self.sq_count = 0;
+                self.sq_value = 0.0;
+                self.sq_tracking = true;
+            }
+            self.squash = self.sq_track(frac * step_dp, now, dt);
+            if self.travel_sign_eased == 0.0 {
+                self.travel_sign_eased = self.travel_sign;
+            } else if self.travel_sign_eased != self.travel_sign {
+                self.travel_sign_eased += (self.travel_sign - self.travel_sign_eased) * (1.0 - (-dt / PILL_SIGN_TAU).exp());
+                if (self.travel_sign - self.travel_sign_eased).abs() < 0.01 {
+                    self.travel_sign_eased = self.travel_sign;
+                }
+            }
+            let key = self.travel_sign_eased;
+            if key != 0.0 {
+                self.squash = self.squash * (1.0 - key.abs()) - key * self.squash.abs();
+            }
+        }
+
+        let handover_target = if self.lifted { 0.0 } else { 1.0 };
+        let tau = if handover_target > self.handover { PILL_HANDOVER_TAU } else { PILL_GLASS_RETURN_TAU };
+        self.handover += (handover_target - self.handover) * (1.0 - (-dt / tau).exp());
+        if (handover_target - self.handover).abs() < 0.002 {
+            self.handover = handover_target;
+        }
+
+        if self.dragging {
+            self.stretch_x_val = self.stretch_x_target;
+            self.stretch_y_val = self.stretch_y_target;
+        } else {
+            let s_alpha = 1.0 - (-dt / PILL_STRETCH_RETURN_TAU).exp();
+            self.stretch_x_val += (self.stretch_x_target - self.stretch_x_val) * s_alpha;
+            self.stretch_y_val += (self.stretch_y_target - self.stretch_y_val) * s_alpha;
+            if (self.stretch_x_target - self.stretch_x_val).abs() < 0.001 {
+                self.stretch_x_val = self.stretch_x_target;
+            }
+            if (self.stretch_y_target - self.stretch_y_val).abs() < 0.001 {
+                self.stretch_y_val = self.stretch_y_target;
+            }
+        }
+        let stretch_settled = self.stretch_x_val.abs() < 0.001 && self.stretch_y_val.abs() < 0.001;
+
+        let settled = !self.travel_active
+            && !self.dragging
+            && lift_settled
+            && self.squash.abs() < 0.0005
+            && self.handover >= 1.0
+            && stretch_settled;
+        if settled {
+            self.sq_stop();
+            self.squash = 0.0;
+            self.stretch_x_val = 0.0;
+            self.stretch_y_val = 0.0;
+            self.stretch_x_target = 0.0;
+            self.stretch_y_target = 0.0;
+            self.travel_sign = 0.0;
+            self.travel_sign_eased = 0.0;
+        }
+        self.write_out(out, settled);
+        !settled
+    }
+
+    #[inline(always)]
+    fn write_out(&self, out: &mut [f32; 9], settled: bool) {
+        out[0] = (if self.dragging { self.drag_follow } else { self.travel_pos }) as f32;
+        out[1] = self.lift_x_pos as f32;
+        out[2] = self.lift_y_pos as f32;
+        out[3] = self.lift_pos.clamp(0.0, 1.0) as f32;
+        out[4] = self.squash as f32;
+        out[5] = self.stretch_x_val as f32;
+        out[6] = self.stretch_y_val as f32;
+        out[7] = (1.0 - self.handover).clamp(0.0, 1.0) as f32;
+        out[8] = if settled { 1.0 } else { 0.0 };
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativePillCreate(
+    _env: JNIEnv,
+    _class: jclass,
+    initial_index: jint,
+) -> jlong {
+    Box::into_raw(Box::new(RustGlassPill::new(initial_index))) as jlong
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativePillDestroy(
+    _env: JNIEnv,
+    _class: jclass,
+    handle: jlong,
+) {
+    if handle != 0 {
+        drop(Box::from_raw(handle as *mut RustGlassPill));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativePillSnap(
+    env: JNIEnv,
+    _class: jclass,
+    handle: jlong,
+    target: jint,
+    out_arr: jfloatArray,
+) {
+    if handle == 0 || out_arr.is_null() {
+        return;
+    }
+    let pill = &mut *(handle as *mut RustGlassPill);
+    let mut out = [0.0f32; 9];
+    pill.snap_to(target, &mut out);
+    if jni_get_array_length(env, out_arr) >= 9 {
+        jni_set_float_array_region(env, out_arr, 0, 9, out.as_ptr());
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativePillAnimateTo(
+    _env: JNIEnv,
+    _class: jclass,
+    handle: jlong,
+    next: jint,
+) {
+    if handle != 0 {
+        (&mut *(handle as *mut RustGlassPill)).animate_to(next);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativePillStartDrag(
+    _env: JNIEnv,
+    _class: jclass,
+    handle: jlong,
+    reduce_motion: jboolean,
+) {
+    if handle != 0 {
+        (&mut *(handle as *mut RustGlassPill)).start_drag(reduce_motion != 0);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativePillDragTo(
+    _env: JNIEnv,
+    _class: jclass,
+    handle: jlong,
+    position: jfloat,
+    immediate: jboolean,
+) {
+    if handle != 0 {
+        (&mut *(handle as *mut RustGlassPill)).drag_to(position as f64, immediate != 0);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativePillSetDragStretch(
+    _env: JNIEnv,
+    _class: jclass,
+    handle: jlong,
+    sx: jfloat,
+    sy: jfloat,
+) {
+    if handle != 0 {
+        (&mut *(handle as *mut RustGlassPill)).set_stretch(sx as f64, sy as f64);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativePillRelease(
+    _env: JNIEnv,
+    _class: jclass,
+    handle: jlong,
+    next: jint,
+) {
+    if handle != 0 {
+        (&mut *(handle as *mut RustGlassPill)).release(next);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativePillStep(
+    env: JNIEnv,
+    _class: jclass,
+    handle: jlong,
+    step_dp: jfloat,
+    reduce_motion: jboolean,
+    dt: jdouble,
+    now: jdouble,
+    out_arr: jfloatArray,
+) -> jboolean {
+    if handle == 0 || out_arr.is_null() {
+        return JNI_FALSE;
+    }
+    let pill = &mut *(handle as *mut RustGlassPill);
+    let mut out = [0.0f32; 9];
+    let keep_going = pill.tick(step_dp as f64, reduce_motion != 0, dt, now, &mut out);
+    if jni_get_array_length(env, out_arr) >= 9 {
+        jni_set_float_array_region(env, out_arr, 0, 9, out.as_ptr());
+    }
+    if keep_going { JNI_TRUE } else { JNI_FALSE }
 }
 
 #[cfg(test)]
@@ -2778,5 +3445,35 @@ mod visual_and_dsp_tests {
         let border_r = (px[16 * 32 + 7] >> 16) & 0xFF;
         assert!(center_r > 180 && border_r > 20 && border_r < center_r, "blur gradient center={center_r}, border={border_r}");
         assert_eq!((px[0] >> 24) & 0xFF, 0xFF);
+    }
+
+    #[test]
+    fn downscale_and_pill_physics_run_cleanly() {
+        let mut src = vec![0xFF102030u32 as i32; 64 * 64];
+        for y in 0..32 {
+            for x in 0..32 {
+                src[y * 64 + x] = 0xFFE04060u32 as i32;
+            }
+        }
+        let mut dst = vec![0i32; 16 * 16];
+        downscale_argb_box(&src, 64, 64, &mut dst, 16, 16);
+        assert_eq!(dst[0], 0xFFE04060u32 as i32);
+        assert_eq!(dst[15 * 16 + 15], 0xFF102030u32 as i32);
+
+        let mut pill = RustGlassPill::new(0);
+        let mut out = [0.0f32; 9];
+        pill.animate_to(2);
+        let mut active = true;
+        let mut t = 0.0;
+        for _ in 0..240 {
+            t += 1.0 / 120.0;
+            active = pill.tick(96.0, false, 1.0 / 120.0, t, &mut out);
+            if !active {
+                break;
+            }
+        }
+        assert!(!active, "pill should settle cleanly within 2s: pos={}", out[0]);
+        assert!((out[0] - 2.0).abs() < 0.01);
+        assert_eq!(out[8], 1.0);
     }
 }

@@ -1,9 +1,9 @@
 {
-  "version": "1.0.257",
-  "versionCode": 257,
+  "version": "1.0.258",
+  "versionCode": 258,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.257-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.257-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.257-Universal.apk",
-  "notes": "- Full com.danyfy Identity & Package: Migrated Android package IDs (com.danyfy.beta / com.danyfy), source packages, themes, schemes, preferences, Wear OS companion sync, and native Rust engine (libdanyfy_rust.so) cleanly to DanyFy\n- Updated Extensions: Switched extension runtime API to danyfy.* and published updated Apple Music Canvas v1.0.5 and Beat Haptics v1.1.1 zips on the download portal\n- Clean Fresh Install Note: Because the Android package ID changed to com.danyfy.beta, install 1.0.257 directly and remove any previous legacy-ID build if desired"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.258-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.258-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.258-Universal.apk",
+  "notes": "- Instant Back-Swipe: Removed swipe startup lag so pages follow your finger right away with smooth motion\n- Fixed Settings Taps: Opening settings now slides smoothly with no flicker, no missed taps, and smoother back-swipes\n- Faster, Snappier App: Eliminated extra background blur stalls on taps and scrolling, cached glass edges, and moved tab pill physics and artwork blurring into native Rust"
 }

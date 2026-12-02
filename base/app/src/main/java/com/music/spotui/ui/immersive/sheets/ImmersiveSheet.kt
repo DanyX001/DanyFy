@@ -170,16 +170,22 @@ private fun rememberBlurredSheetWash(imageUrl: String?): ImageBitmap? {
         }
         var job: Job? = null
         val target = Palette.loadCoverBitmap(context, resolved, onLoaded = { bmp ->
-            val work = Palette.copyForWorker(bmp, maxEdgePx = WASH_BLUR_PX) ?: return@loadCoverBitmap
+            val work = Palette.copyForWorker(bmp, maxEdgePx = 144) ?: return@loadCoverBitmap
             job = scope.launch(Dispatchers.Default) {
                 val built: ImageBitmap? = try {
                     val w = work.width
                     val h = work.height
                     val pixels = IntArray(w * h)
                     work.getPixels(pixels, 0, w, 0, 0, w, h)
-                    if (DanyFyRustAudio.nativeBlurArgb(pixels, w, h, WASH_BLUR_RADIUS)) {
-                        Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
-                    } else null
+                    val dstW = if (w >= h) WASH_BLUR_PX else ((WASH_BLUR_PX * w) / h).coerceAtLeast(2)
+                    val dstH = if (h >= w) WASH_BLUR_PX else ((WASH_BLUR_PX * h) / w).coerceAtLeast(2)
+                    val out = if (w == dstW && h == dstH) pixels else IntArray(dstW * dstH)
+                    val ok = if (w == dstW && h == dstH) {
+                        DanyFyRustAudio.nativeBlurArgb(out, dstW, dstH, WASH_BLUR_RADIUS)
+                    } else {
+                        DanyFyRustAudio.nativeDownscaleAndBlurArgb(pixels, w, h, out, dstW, dstH, WASH_BLUR_RADIUS)
+                    }
+                    if (ok) Bitmap.createBitmap(out, dstW, dstH, Bitmap.Config.ARGB_8888).asImageBitmap() else null
                 } finally {
                     if (!work.isRecycled) work.recycle()
                 }

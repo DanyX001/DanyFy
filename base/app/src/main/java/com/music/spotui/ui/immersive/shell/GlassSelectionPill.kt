@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import com.music.spotui.rust.DanyFyRustAudio
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
@@ -169,6 +170,17 @@ internal class GlassPillMotion(
     private var stretchYTarget = 0.0
 
     private var running = false
+    private var rustHandle: Long = if (DanyFyRustAudio.available) DanyFyRustAudio.nativePillCreate(initialIndex) else 0L
+    private val rustOut = FloatArray(9)
+
+    /** Frees native physics state when the tab bar leaves composition. */
+    fun dispose() {
+        val h = rustHandle
+        if (h != 0L) {
+            rustHandle = 0L
+            DanyFyRustAudio.nativePillDestroy(h)
+        }
+    }
 
     /** A tab was chosen: travel there, lifted. Re-choosing the current tab is a no-op. */
     fun animateTo(next: Int) {
@@ -178,12 +190,16 @@ internal class GlassPillMotion(
             return
         }
         index = next
-        travelActive = true
-        lifted = true
-        // Retarget from wherever the pill is; the spring keeps its velocity.
-        travelFrom = travelPos
-        travelTarget = next.toDouble()
-        travelSign = signOfTravel(travelTarget - travelFrom)
+        if (rustHandle != 0L) {
+            DanyFyRustAudio.nativePillAnimateTo(rustHandle, next)
+        } else {
+            travelActive = true
+            lifted = true
+            // Retarget from wherever the pill is; the spring keeps its velocity.
+            travelFrom = travelPos
+            travelTarget = next.toDouble()
+            travelSign = signOfTravel(travelTarget - travelFrom)
+        }
         isFlat = false
         start()
     }
@@ -191,6 +207,11 @@ internal class GlassPillMotion(
     /** Place the pill on [target] at rest, with no travel and no lift. */
     fun snapTo(target: Int) {
         index = target
+        if (rustHandle != 0L) {
+            DanyFyRustAudio.nativePillSnap(rustHandle, target, rustOut)
+            publishFromRust()
+            return
+        }
         travelPos = target.toDouble()
         travelTarget = travelPos
         travelFrom = travelPos
@@ -217,6 +238,16 @@ internal class GlassPillMotion(
         if (reduceMotion) return
         val cx = sx.toDouble().coerceIn(-0.10, 0.10)
         val cy = sy.toDouble().coerceIn(-0.10, 0.10)
+        if (rustHandle != 0L) {
+            DanyFyRustAudio.nativePillSetDragStretch(rustHandle, cx.toFloat(), cy.toFloat())
+            if (dragging) {
+                stretchX = cx.toFloat()
+                stretchY = cy.toFloat()
+            } else if (cx != 0.0 || cy != 0.0) {
+                start()
+            }
+            return
+        }
         stretchXTarget = cx
         stretchYTarget = cy
         if (dragging) {
@@ -232,13 +263,17 @@ internal class GlassPillMotion(
     /** A finger has picked the pill up where it stands. */
     fun startDrag() {
         dragging = true
-        travelActive = false
-        lifted = !reduceMotion
-        // The hand takes the deformation back off the travel.
-        travelSign = 0.0
-        dragFollow = travelPos
-        dragTarget = travelPos
-        travelVel = 0.0
+        if (rustHandle != 0L) {
+            DanyFyRustAudio.nativePillStartDrag(rustHandle, reduceMotion)
+        } else {
+            travelActive = false
+            lifted = !reduceMotion
+            // The hand takes the deformation back off the travel.
+            travelSign = 0.0
+            dragFollow = travelPos
+            dragTarget = travelPos
+            travelVel = 0.0
+        }
         isFlat = false
         start()
     }
@@ -246,6 +281,12 @@ internal class GlassPillMotion(
     /** The finger or external pager is over [position] tab steps. */
     fun dragTo(position: Float, immediate: Boolean = false) {
         if (!dragging) return
+        if (rustHandle != 0L) {
+            val imm = immediate || reduceMotion
+            DanyFyRustAudio.nativePillDragTo(rustHandle, position, imm)
+            if (imm) this.position = position
+            return
+        }
         dragTarget = position.toDouble()
         if (immediate || reduceMotion) {
             dragFollow = dragTarget
@@ -259,15 +300,20 @@ internal class GlassPillMotion(
      */
     fun release(next: Int) {
         if (!dragging) return
-        val from = dragFollow
         dragging = false
-        stretchXTarget = 0.0
-        stretchYTarget = 0.0
         index = next
         if (reduceMotion) {
             snapTo(next)
             return
         }
+        if (rustHandle != 0L) {
+            DanyFyRustAudio.nativePillRelease(rustHandle, next)
+            start()
+            return
+        }
+        val from = dragFollow
+        stretchXTarget = 0.0
+        stretchYTarget = 0.0
         travelActive = true
         travelPos = from
         travelVel = 0.0
@@ -287,12 +333,31 @@ internal class GlassPillMotion(
                     val now = withFrameNanos { it }
                     val dt = if (last < 0) 0.0 else (now - last) / 1e9
                     last = now
-                    if (!tick(dt, now / 1e9)) break
+                    val keepGoing = if (rustHandle != 0L) {
+                        val active = DanyFyRustAudio.nativePillStep(rustHandle, stepDp, reduceMotion, dt, now / 1e9, rustOut)
+                        publishFromRust()
+                        active
+                    } else {
+                        tick(dt, now / 1e9)
+                    }
+                    if (!keepGoing) break
                 }
             } finally {
                 running = false
             }
         }
+    }
+
+    private fun publishFromRust() {
+        position = rustOut[0]
+        liftX = rustOut[1]
+        liftY = rustOut[2]
+        material = rustOut[3]
+        deviation = rustOut[4]
+        stretchX = rustOut[5]
+        stretchY = rustOut[6]
+        glassPresence = rustOut[7]
+        isFlat = rustOut[8] >= 0.5f
     }
 
     /** One frame of everything. False once all of it has settled. */
