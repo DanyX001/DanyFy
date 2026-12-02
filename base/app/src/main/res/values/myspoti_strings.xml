@@ -324,10 +324,16 @@
     <string name="quality_now_unknown">Not known yet: start a song</string>
     <string name="update_downloading">Downloading… %1$d%%</string>
     <string name="update_installing">Installing…</string>
+    <string name="update_ready">Download finished — tap Update to install.</string>
     <string name="update_needs_permission">To update, allow DanyFy to install apps, then come back here.</string>
     <string name="update_allow">Allow</string>
     <string name="update_failed">The update failed: %1$s</string>
     <string name="update_retry">Try again</string>
+    <string name="update_notify_channel">App updates</string>
+    <string name="update_ready_notify_title">DanyFy %1$s ready to install</string>
+    <string name="update_ready_notify_body">Tap to open the installer</string>
+    <string name="update_restarted_notify_title">DanyFy updated to %1$s</string>
+    <string name="update_restarted_notify_body">Tap to reopen DanyFy</string>
     <!-- A18: the automatic update check can be turned off; the manual check stays. -->
     <string name="settings_auto_update_title">Check for updates at launch</string>
     <string name="settings_auto_update_detail">Off: no check when the app starts. The manual check below still works.</string>

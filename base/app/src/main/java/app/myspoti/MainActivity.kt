@@ -626,6 +626,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) com.music.spotui.data.api.AppUpdater.onHostResumed(this)
+    }
+
     /**
      * Back from the e-mail app: the session may have been established while away, or the page may
      * have reloaded into the anonymous player. Only the token decides — never the address.

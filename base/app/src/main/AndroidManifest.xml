@@ -252,6 +252,13 @@
             android:name="com.music.spotui.data.api.AppUpdater$StatusReceiver"
             android:exported="false" />
         <receiver
+            android:name="com.music.spotui.data.api.AppUpdater$UpdateRestartReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <receiver
             android:name="androidx.media.session.MediaButtonReceiver"
             android:exported="true">
             <intent-filter>

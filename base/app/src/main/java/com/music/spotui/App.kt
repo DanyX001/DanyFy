@@ -304,13 +304,17 @@ private fun UpdatePrompt() {
             }
         }
     }
+    val updater = com.music.spotui.data.api.AppUpdater
+    val state by updater.state.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(state) {
+        if (release == null && state != com.music.spotui.data.api.AppUpdater.State.Idle) {
+            release = updater.currentRelease ?: com.music.spotui.data.api.UpdateChecker.known(context)
+        }
+    }
     updateCardOpen.value = release != null
     val r = release ?: return
     com.music.spotui.extensions.ProtectedSurfaceEffect(app.myspoti.extensions.ProtectedSurface.UPDATE)
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val updater = com.music.spotui.data.api.AppUpdater
-    val state by updater.state.collectAsState()
-    val start = { scope.launch { updater.update(context, r) }; Unit }
+    val start = { updater.startUpdate(context, r) }
     // Back from the "Install unknown apps" page with the switch on: carry on by itself.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     androidx.compose.runtime.DisposableEffect(lifecycle) {
@@ -328,6 +332,7 @@ private fun UpdatePrompt() {
         is com.music.spotui.data.api.AppUpdater.State.Downloading ->
             res.getString(app.myspoti.engine.R.string.update_downloading, (s.progress.coerceAtLeast(0f) * 100).toInt())
         com.music.spotui.data.api.AppUpdater.State.Installing -> res.getString(app.myspoti.engine.R.string.update_installing)
+        is com.music.spotui.data.api.AppUpdater.State.ReadyToInstall -> res.getString(app.myspoti.engine.R.string.update_ready)
         com.music.spotui.data.api.AppUpdater.State.NeedsPermission -> res.getString(app.myspoti.engine.R.string.update_needs_permission)
         is com.music.spotui.data.api.AppUpdater.State.Failed ->
             if (s.onlyByHand) s.message else res.getString(app.myspoti.engine.R.string.update_failed, s.message)
@@ -356,6 +361,8 @@ private fun UpdatePrompt() {
                     context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(r.pageUrl))
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
+                state is com.music.spotui.data.api.AppUpdater.State.ReadyToInstall ->
+                    updater.launchPendingInstall(context)
                 state == com.music.spotui.data.api.AppUpdater.State.NeedsPermission && !updater.canInstall(context) ->
                     updater.openInstallSettings(context)
                 else -> start()
