@@ -650,6 +650,7 @@ object LocalPlayer {
         forgetRadio(); this.continues = continues
         // A station is a queue of its own: no Spotify songs after it, and its reconnect tries start afresh.
         val isStation = list.singleOrNull()?.isRadio == true
+        com.music.spotui.radio.RadioHttpRelay.setEnabled(isStation)
         radioRetries = 0; handler.removeCallbacks(radioSteady)
         // Spotify's queued songs (the account's: maybe queued on another device or install) play first.
         val (all, fromSpotify) = if (isStation) list to emptyList<LocalTrack>() else AccountSync.withRemoteQueue(list, index.coerceIn(0, list.lastIndex))
@@ -707,6 +708,7 @@ object LocalPlayer {
         // A page left muted by an extension's mirror must not stay silent once Spotify plays again.
         SongPlayer.unmuteMirror()
         forgetRadio(); continues = false; deletedDownloads.clear()
+        com.music.spotui.radio.RadioHttpRelay.setEnabled(false)
         handler.removeCallbacks(radioSteady)
         exo?.let { it.stop(); it.clearMediaItems() }
         tracks.clear(); unshuffled = null

@@ -2,7 +2,7 @@
 <!-- Library, queue and interface fixes (batch "lib"). -->
 <resources>
     <plurals name="lib_radio_unplayable">
-        <item quantity="one">%d more station matches, but it streams unencrypted (http) or in HLS, which the app cannot play yet.</item>
-        <item quantity="other">%d more stations match, but they stream unencrypted (http) or in HLS, which the app cannot play yet.</item>
+        <item quantity="one">%d more station matches, but it uses an unsupported stream format.</item>
+        <item quantity="other">%d more stations match, but they use an unsupported stream format.</item>
     </plurals>
 </resources>

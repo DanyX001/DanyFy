@@ -66,7 +66,7 @@ object RadioPlayer {
         id = stableId(station), uri = android.net.Uri.parse(station.streamUrl),
         title = station.name, artist = station.tags.firstOrNull()?.ifBlank { null } ?: station.country,
         album = Graph.app.getString(app.myspoti.engine.R.string.live_radio_title), durationMs = 0L,
-        artUri = station.favicon.takeIf { it.isNotBlank() }?.let(android.net.Uri::parse)
+        artUri = station.favicon.takeIf { it.startsWith("https://", ignoreCase = true) }?.let(android.net.Uri::parse)
             ?: android.net.Uri.parse("android.resource://${Graph.app.packageName}/drawable/live_radio_cover"),
         isRadio = true, mimeType = androidx.media3.common.MimeTypes.APPLICATION_M3U8.takeIf { station.hls },
     )

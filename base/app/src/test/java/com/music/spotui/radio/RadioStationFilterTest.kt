@@ -8,21 +8,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RadioStationFilterTest {
-    @Test fun onlyHttpsStreamsPlayHlsOrNot() {
+    @Test fun httpAndHttpsStreamsPlayAndUnsafeUrlsStayOut() {
         assertTrue(RadioBrowserApi.playable("https://icecast.example.com/live.mp3"))
         assertTrue(RadioBrowserApi.playable("HTTPS://icecast.example.com:8443/stream"))
-        assertFalse(RadioBrowserApi.playable("http://icecast.example.com/live.mp3"))
+        assertTrue(RadioBrowserApi.playable("http://icecast.example.com/live.mp3"))
+        assertTrue(RadioBrowserApi.playable("HTTP://naxidigital-kids128.streaming.rs:8050/"))
         assertTrue(RadioBrowserApi.playable("https://cdn.example.com/live/index.m3u8"))
         assertTrue(RadioBrowserApi.playable("https://cdn.example.com/live/master.M3U8?token=1"))
-        assertFalse(RadioBrowserApi.playable("http://cdn.example.com/live/index.m3u8"))
+        assertTrue(RadioBrowserApi.playable("http://cdn.example.com/live/index.m3u8"))
         assertTrue(RadioBrowserApi.looksHls("https://cdn.example.com/live/master.M3U8?token=1"))
+        assertTrue(RadioBrowserApi.looksHls("http://cdn.example.com/live/master.M3U8?token=1"))
         assertFalse(RadioBrowserApi.looksHls("https://cdn.example.com/live.mp3?f=.m3u8"))
         assertFalse(RadioBrowserApi.playable("rtsp://cdn.example.com/live"))
+        assertFalse(RadioBrowserApi.playable("mms://cdn.example.com/live"))
+        assertFalse(RadioBrowserApi.playable("http://127.0.0.1:8080/live"))
+        assertFalse(RadioBrowserApi.playable("http://192.168.1.50/live"))
+        assertFalse(RadioBrowserApi.playable("http://user:pass@cdn.example.com/live"))
         assertFalse(RadioBrowserApi.playable("https:///no-host"))
         assertFalse(RadioBrowserApi.playable(""))
     }
 
-    @Test fun theDirectoryListKeepsOnlyHttpsStations() {
+    @Test fun theDirectoryListKeepsHttpAndHttpsAndCountsUnplayable() {
         val list = Json.parseToJsonElement(
             """
             [
@@ -30,20 +36,44 @@ class RadioStationFilterTest {
               {"stationuuid": "b", "name": "B", "url": "https://b.example.com/raw", "url_resolved": "http://b.example.com/live"},
               {"stationuuid": "c", "name": "C", "url": "https://c.example.com/live", "url_resolved": ""},
               {"stationuuid": "d", "name": "D", "url_resolved": "https://d.example.com/live", "hls": 1},
-              {"stationuuid": "e", "name": "E", "url_resolved": "https://e.example.com/playlist.m3u8"},
+              {"stationuuid": "e", "name": "E", "url_resolved": "http://e.example.com/playlist.m3u8"},
+              {"stationuuid": "f", "name": "F", "url_resolved": "rtsp://f.example.com/live"},
+              {"stationuuid": "g", "name": "G", "url_resolved": "http://127.0.0.1:9000/local"},
               "not a station"
             ]
             """,
         ).jsonArray
         val kept = RadioBrowserApi.stations(list)
-        // "b" stays out (http); the HLS ones, "d" by the directory's flag and "e" by its address, play.
-        assertEquals(listOf("a", "c", "d", "e"), kept.map { it.stationUuid })
-        assertEquals(listOf(false, false, true, true), kept.map { it.hls })
+        assertEquals(listOf("a", "b", "c", "d", "e"), kept.map { it.stationUuid })
+        assertEquals(listOf(false, false, false, true, true), kept.map { it.hls })
         assertEquals("https://a.example.com/live", kept[0].streamUrl)
-        // The ones left out are counted, so a search says they exist instead of finding nothing.
+        assertEquals("http://b.example.com/live", kept[1].streamUrl)
         val firstOne = RadioBrowserApi.results(list, limit = 1)
         assertEquals(listOf("a"), firstOne.stations.map { it.stationUuid })
-        assertEquals(1, firstOne.unplayable)
+        assertEquals(2, firstOne.unplayable)
+    }
+
+    @Test fun mergedNameAndCountryResultsDeduplicateWithoutDoubleCounting() {
+        val byName = Json.parseToJsonElement(
+            """
+            [
+              {"stationuuid": "u1", "name": "Cool Radio Serbia", "url_resolved": "http://live.coolradio.rs/cool320"},
+              {"stationuuid": "bad", "name": "Broken RTSP", "url_resolved": "rtsp://bad.example.com/stream"}
+            ]
+            """,
+        ).jsonArray
+        val byCountry = Json.parseToJsonElement(
+            """
+            [
+              {"stationuuid": "u1", "name": "Cool Radio Serbia", "url_resolved": "http://live.coolradio.rs/cool320"},
+              {"stationuuid": "u2", "name": "Naxi Radio", "url_resolved": "http://naxi128.streaming.rs:9150/"},
+              {"stationuuid": "bad", "name": "Broken RTSP", "url_resolved": "rtsp://bad.example.com/stream"}
+            ]
+            """,
+        ).jsonArray
+        val merged = RadioBrowserApi.mergeResults(byName, byCountry, limit = 10)
+        assertEquals(listOf("u1", "u2"), merged.stations.map { it.stationUuid })
+        assertEquals(1, merged.unplayable)
     }
 
     @Test fun theCuratedStationsAllPlay() {

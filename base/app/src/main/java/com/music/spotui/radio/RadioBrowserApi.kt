@@ -1,6 +1,8 @@
 package com.music.spotui.radio
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -116,14 +118,54 @@ object RadioBrowserApi {
         limit: Int = 40,
         order: String = "votes",
     ): RadioResults = withContext(Dispatchers.IO) {
-        // Not is_https=true: the stations the app cannot play are counted (see RadioResults), so
-        // twice as many are asked for to still fill the list with the ones it can.
+        val q = query.trim()
+        val t = tag.trim()
         val params = buildString {
             append("hidebroken=true&limit=${limit * 2}&order=${enc(order)}&reverse=true")
-            if (query.isNotBlank()) append("&name=${enc(query)}")
-            if (tag.isNotBlank()) append("&tag=${enc(tag)}")
+            if (q.isNotBlank()) append("&name=${enc(q)}")
+            if (t.isNotBlank()) append("&tag=${enc(t)}")
         }
-        results(getArray("/json/stations/search?$params"), limit)
+        coroutineScope {
+            val byNameDeferred = async { runCatching { getArray("/json/stations/search?$params") } }
+            // Searches like "serbia" only match station names on /search?name=; also query /bycountry/
+            // in parallel when no genre tag is active so searching a country lists its stations too.
+            val byCountryDeferred = if (q.length >= 3 && t.isBlank()) {
+                async {
+                    runCatching {
+                        val countryPath = encPath(q)
+                        getArray("/json/stations/bycountry/$countryPath?hidebroken=true&limit=$limit&order=${enc(order)}&reverse=true")
+                    }
+                }
+            } else null
+
+            val byNameRes = byNameDeferred.await()
+            val byCountryRes = byCountryDeferred?.await()
+            if (byNameRes.isFailure && (byCountryRes == null || byCountryRes.isFailure)) {
+                throw byNameRes.exceptionOrNull()!!
+            }
+            mergeResults(byNameRes.getOrNull(), byCountryRes?.getOrNull(), limit)
+        }
+    }
+
+    /**
+     * Merges [primary] and [secondary] directory lists, keeping [primary] order first,
+     * deduplicating by `stationuuid` (falling back to stream URL), and counting unique unplayable entries.
+     */
+    internal fun mergeResults(primary: JsonArray?, secondary: JsonArray?, limit: Int): RadioResults {
+        val seen = HashSet<String>()
+        val combined = mutableListOf<JsonElement>()
+        fun addUnique(array: JsonArray?) {
+            if (array == null) return
+            for (el in array) {
+                val obj = el as? JsonObject ?: continue
+                val key = obj.str("stationuuid")?.takeIf { it.isNotBlank() }
+                    ?: (obj.str("url_resolved")?.takeIf { it.isNotBlank() } ?: obj.str("url").orEmpty()).trim().lowercase()
+                if (key.isEmpty() || seen.add(key)) combined.add(obj)
+            }
+        }
+        addUnique(primary)
+        addUnique(secondary)
+        return results(JsonArray(combined), limit)
     }
 
     /** The directory's most-voted stations overall, for a starting screen with nothing searched yet. */
@@ -156,12 +198,18 @@ object RadioBrowserApi {
     }
 
     /**
-     * Whether this app can play [streamUrl]: https only (the app allows no cleartext traffic,
-     * and a station is no reason to relax that). HLS plays too (media3-exoplayer-hls).
+     * Whether this app can play [streamUrl]: public `http` or `https` URLs (cleartext radio
+     * streams go through [RadioHttpRelay] without relaxing the app's manifest cleartext policy,
+     * and HLS plays via media3-exoplayer-hls). Non-HTTP(S) schemes (rtsp, mms, rtmp), credentialed
+     * URLs, and private/local addresses are refused.
      */
     internal fun playable(streamUrl: String): Boolean {
-        val uri = runCatching { java.net.URI(streamUrl.trim()) }.getOrNull() ?: return false
-        return uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
+        val trimmed = streamUrl.trim()
+        if (trimmed.isEmpty()) return false
+        val uri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return false
+        val schemeOk = uri.scheme.equals("https", ignoreCase = true) || uri.scheme.equals("http", ignoreCase = true)
+        val host = uri.host ?: return false
+        return schemeOk && host.isNotBlank() && uri.rawUserInfo == null && !app.myspoti.extensions.SafeNet.isPrivateHost(host)
     }
 
     /** Whether [streamUrl] is an HLS playlist by its address alone (.m3u8, any case, query left aside). */
@@ -284,6 +332,7 @@ object RadioBrowserApi {
     )
 
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+    private fun encPath(s: String) = enc(s).replace("+", "%20")
     private fun JsonObject.str(name: String): String? = (this[name] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
     private fun JsonObject.int(name: String): Int? = (this[name] as? kotlinx.serialization.json.JsonPrimitive)?.let {
         it.intOrNull ?: it.contentOrNull?.toIntOrNull()

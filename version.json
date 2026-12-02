@@ -1,9 +1,9 @@
 {
-  "version": "1.0.250",
-  "versionCode": 250,
+  "version": "1.0.251",
+  "versionCode": 251,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.250-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.250-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.250-Universal.apk",
-  "notes": "- Anchored Liquid Stretch & Selected Bubble Stretch: Floating buttons now stay grounded in place and subtly elongate ~3px toward your finger with minimal 1.5-2dp aesthetic shift, while the selected Liquid Glass tab bubble stretches smoothly on edge over-drags and vertical pulls\n- Zero-Lag Home <-> Library Spam-Click Switching: Switching rapidly between Home and Library cancels in-flight animations immediately via collectLatest so switches never queue or lag behind your taps\n- Smooth Scrolling & Swiping Optimizations: Zero-alloc LayerBackdrop draw ordering, zero per-move coroutine overhead in FloatingStickyDrag, and reduced per-frame snapshot writes inside DrawBackdropNode"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.251-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.251-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.251-Universal.apk",
+  "notes": "- Playable HTTP Live Radio Stations: Added a scoped loopback RadioHttpRelay for external http:// internet radio streams (supporting Icecast, Shoutcast ICY 200 OK headers, progressive MP3/AAC, http->http/https redirects, and HTTP HLS .m3u8) while keeping cleartext traffic disabled app-wide and enforcing SafeNet private-IP protection\n- Improved Radio Search & Country Discovery: Searching a country name like \"serbia\" now queries /bycountry/ in parallel with station names and deduplicates results so Serbian and regional stations appear reliably\n- Accurate Unplayable Message: Updated lib_radio_unplayable to reflect only genuinely unsupported stream protocols instead of outdated http/HLS wording"
 }

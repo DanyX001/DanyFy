@@ -138,7 +138,9 @@ object OfflineCrypto {
         private var usingOther = false
         /** The address an extension gave is read through the safe client, never through [other] (see [MediaDataSource]). */
         private val net = com.music.spotui.extensions.MediaDataSource()
-        /** Which of [other] and [net] is open when [usingOther]. */
+        /** Lazily created HTTP radio relay source, only attached when Live Radio plays an external `http://` stream. */
+        private var radioHttp: com.music.spotui.radio.RadioHttpRelay.RadioDataSource? = null
+        /** Which of [other], [net], and [radioHttp] is open when [usingOther]. */
         private var active: DataSource = other
         /** An extension's DASH answer, read as one file (see [DashLive]). */
         private var dash: DashLive? = null
@@ -189,6 +191,12 @@ object OfflineCrypto {
                     else it.copy(open = app.myspoti.extensions.PlayAttempt.Open(true, android.os.SystemClock.elapsedRealtime() - t0, code, null, tried?.url?.ifBlank { null } ?: "dash manifest"))
                 }
                 return length
+            }
+            if (com.music.spotui.radio.RadioHttpRelay.isAllowed(dataSpec.uri)) {
+                usingOther = true
+                val r = radioHttp ?: com.music.spotui.radio.RadioHttpRelay.RadioDataSource().also { radioHttp = it }
+                active = r
+                return r.open(dataSpec)
             }
             val file = dataSpec.uri.takeIf { it.scheme == "file" }?.path?.let(::File)
             if (file == null || !isEncrypted(file)) {
