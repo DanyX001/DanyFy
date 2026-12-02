@@ -20,6 +20,9 @@ fun cacheLibraryEntries(context: Context, entries: List<LibraryEntry>) {
                 put("artists", e.artists)
                 put("folderUri", e.folderUri)
                 put("childCount", e.childCount)
+                put("uri", e.uri)
+                put("pinned", e.pinned)
+                put("addedAt", e.addedAt)
                 put("ownerUri", e.ownerUri)
             })
         }
@@ -43,11 +46,19 @@ fun getCachedLibraryEntries(context: Context): List<LibraryEntry> = runCatching 
                 artists = o.optString("artists", ""),
                 folderUri = o.optString("folderUri", ""),
                 childCount = o.optInt("childCount", 0),
+                uri = o.optString("uri", ""),
+                pinned = o.optBoolean("pinned", false),
+                addedAt = o.optString("addedAt", ""),
                 ownerUri = o.optString("ownerUri", ""),
             )
         }
     }
 }.getOrDefault(emptyList())
+
+/** Clears cached library entries & followed artists (e.g. when switching music account provider). */
+fun clearLibraryCache(context: Context) {
+    context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().clear().apply()
+}
 
 fun cacheFollowedArtists(context: Context, artists: List<ArtistsModel>) {
     val json = JSONArray().apply {

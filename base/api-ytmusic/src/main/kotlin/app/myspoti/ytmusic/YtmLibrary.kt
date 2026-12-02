@@ -47,6 +47,44 @@ class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : A
         return Page(items, offset, if (more) all.size + 1 else all.size, if (hasNext) offset + items.size else null)
     }
 
+    /** Streams [browseId] page by page over continuation tokens once per page, emitting the first answer's header when available. */
+    private suspend fun streamBrowse(
+        browseId: String,
+        onPage: suspend (JsonObject, List<Track>, Boolean) -> Unit,
+    ): List<Track> {
+        val out = ArrayList<Track>()
+        var answer: JsonObject = api.browse(browseId)
+        var pages = 1
+        while (true) {
+            out += YtmParse.rows(answer).filterIsInstance<Item.Song>().map { it.track }
+            val token = YtmParse.continuation(answer)
+            val done = token == null || pages >= maxPages
+            onPage(answer, out.toList(), done)
+            if (done) return out
+            answer = api.browseMore(token)
+            pages++
+        }
+    }
+
+    /** Streams all Liked Music tracks using InnerTube continuation tokens in a single pass. */
+    suspend fun streamLiked(onBatch: suspend (List<Track>, Boolean) -> Unit): List<Track> =
+        streamBrowse(LIKED_MUSIC) { _, tracks, done -> onBatch(tracks, done) }
+
+    /** Reads a YouTube Music playlist header + streams all its tracks over continuation tokens. */
+    suspend fun streamPlaylist(
+        uri: Uri,
+        onBatch: suspend (Playlist, List<Track>, Boolean) -> Unit,
+    ): Pair<Playlist, List<Track>> {
+        val plUri = "${Ytm.PROVIDER}:playlist:" + idOf(uri, "playlist")
+        var header: Playlist? = null
+        val tracks = streamBrowse("VL" + idOf(uri, "playlist")) { answer, list, done ->
+            val current = header ?: YtmParse.playlist(plUri, answer).also { header = it }
+            onBatch(current.copy(trackCount = list.size), list, done)
+        }
+        val finalPl = (header ?: Playlist(plUri, "Playlist", null, null, emptyList(), tracks.size)).copy(trackCount = tracks.size)
+        return finalPl to tracks
+    }
+
     override suspend fun likedTracks(offset: Int, limit: Int): Page<Track> = page(LIKED_MUSIC, offset, limit)
 
     override suspend fun playlists(): List<Playlist> =

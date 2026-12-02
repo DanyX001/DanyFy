@@ -23,6 +23,7 @@ const player = {
 };
 const quality = [];
 const inApp = process.argv[3] === 'inapp';
+const unavailable = process.argv[3] === 'unavailable';
 const navigated = [];
 // The web app's element: a 'yt-navigate' event to a watch endpoint plays that song, no page load.
 const app = {
@@ -38,12 +39,13 @@ const timers = [];
 const window = {
   __mspPageGen: 3,
   __mspHostPost: (s) => posted.push(JSON.parse(s)),
-  ytcfg: { get: (k) => ({ LOGGED_IN: true, INNERTUBE_CLIENT_VERSION: '1.2.3', HL: 'de', GL: 'CH' })[k] },
+  ytcfg: { get: (k) => (unavailable ? undefined : ({ LOGGED_IN: true, INNERTUBE_CLIENT_VERSION: '1.2.3', HL: 'de', GL: 'CH' })[k]) },
   sessionStorage: { getItem: (k) => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) },
   location: { assign: (u) => assigned.push(u) },
 };
 const document = {
-  querySelector: (s) => (s === '#movie_player' ? player : s === 'ytmusic-app' && inApp ? app : null),
+  body: unavailable ? { innerText: 'Sorry, YouTube Music is not available in your area.' } : null,
+  querySelector: (s) => (unavailable ? null : (s === '#movie_player' ? player : s === 'ytmusic-app' && inApp ? app : null)),
   querySelectorAll: (s) => (s === 'video, audio' ? [media] : []),
   addEventListener: (t, f, capture) => listened.push(t + (capture ? ' capture' : '')),
 };
@@ -68,6 +70,12 @@ const run = () => timers.forEach((f) => f && f());
     const opened = await context.window.MyspotiPage.call(1, 'open', { videoId: 'vidBBBBBBB2' });
     run();
     console.log(JSON.stringify({ posted, assigned, navigated, quality, listened }));
+    return;
+  }
+  if (unavailable) {
+    vm.runInContext(src, context);
+    run();
+    console.log(JSON.stringify({ posted }));
     return;
   }
   vm.runInContext(src, context);

@@ -11,6 +11,8 @@ import app.myspoti.host.android.Logbook
 import app.myspoti.host.android.MyspotiRuntime
 import app.myspoti.ytmusic.Ytm
 import app.myspoti.ytmusic.YtmAccount
+import app.myspoti.ytmusic.YtmAvailability
+import app.myspoti.ytmusic.YtmUnavailableException
 import com.music.spotui.data.preferences.AccountProviderPref
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -47,7 +49,49 @@ object YtmRuntime {
     var signedIn by mutableStateOf(false)
         private set
 
+    /** Last known regional/service availability of YouTube Music (checked over InnerTube / web page). */
+    var availability by mutableStateOf(YtmAvailability.UNKNOWN)
+        private set
+
+    /** True while an availability check request is in flight. */
+    var checkingAvailability by mutableStateOf(false)
+        private set
+
     val chosen: Boolean get() = AccountProviderPref.id == AccountProviders.YTMUSIC
+
+    fun noteAvailable() {
+        availability = YtmAvailability.AVAILABLE
+        if (made) account.noteApiSuccess()
+    }
+
+    fun noteError(t: Throwable) {
+        if (made) account.noteApiError(t)
+        when (t) {
+            is YtmUnavailableException -> availability = YtmAvailability.UNAVAILABLE_IN_REGION
+            is app.myspoti.api.account.SignedOut -> {
+                signedIn = false
+                availability = YtmAvailability.UNKNOWN
+            }
+            else -> if (availability != YtmAvailability.UNAVAILABLE_IN_REGION) availability = YtmAvailability.ERROR
+        }
+    }
+
+    /** Probes YouTube Music availability if signed in and not already verified this session (or when [force]). */
+    fun checkAvailability(force: Boolean = false) {
+        if (!chosen || !signedIn || checkingAvailability) return
+        if (!force && availability == YtmAvailability.AVAILABLE) return
+        checkingAvailability = true
+        MyspotiRuntime.scope.launch {
+            try {
+                val res = account.probeAvailability()
+                signedIn = account.signedIn.value
+                availability = res
+                Logbook.log("ytmusic: availability=$res")
+            } finally {
+                checkingAvailability = false
+            }
+        }
+    }
 
     /**
      * Chosen: the session is read and, signed in with the listen sync on, the page opened. Not
@@ -62,10 +106,20 @@ object YtmRuntime {
         MyspotiRuntime.scope.launch {
             val ok = runCatching { account.refreshSignIn() }.getOrDefault(false)
             signedIn = ok
+            availability = account.availability.value
+            val status = if (ok) {
+                checkingAvailability = true
+                try { account.probeAvailability() } finally { checkingAvailability = false }
+            } else YtmAvailability.UNKNOWN
+            signedIn = account.signedIn.value
+            availability = status
             val sync = com.music.spotui.data.preferences.ConnectMirrorPref.on
-            Logbook.log("ytmusic: ${if (ok) "signed in" else "not signed in"}, listen sync ${if (sync) "on" else "off"}")
-            if (ok && sync && !com.music.spotui.data.DataSaver.active) runCatching { account.open() }
-            else if (!sync && made) host.unload()
+            Logbook.log("ytmusic: ${if (signedIn) "signed in" else "not signed in"}, availability=$availability, listen sync ${if (sync) "on" else "off"}")
+            if (signedIn && sync && availability != YtmAvailability.UNAVAILABLE_IN_REGION && !com.music.spotui.data.DataSaver.active) {
+                runCatching { account.open() }
+            } else if ((!sync || availability == YtmAvailability.UNAVAILABLE_IN_REGION) && made) {
+                host.unload()
+            }
             AccountSync.listen.refresh()
         }
     }
@@ -80,12 +134,18 @@ object YtmRuntime {
             androidx.compose.runtime.snapshotFlow { com.music.spotui.data.preferences.ConnectMirrorPref.on }
                 .drop(1).collect { if (chosen) startIfChosen() }
         }
+        MyspotiRuntime.scope.launch {
+            account.availability.collect { st ->
+                if (st != YtmAvailability.UNKNOWN || !signedIn) availability = st
+            }
+        }
     }
 
     /** The sign-in WebView came back to YouTube Music ([ok]: an account is signed in). */
     fun signInFinished(ok: Boolean) {
         Logbook.log("ytmusic: sign-in ${if (ok) "done" else "left signed out"}")
         host.flush()
+        com.music.spotui.data.api.LibraryEdits.reloadNow()
         startIfChosen()
     }
 
@@ -95,6 +155,9 @@ object YtmRuntime {
         MyspotiRuntime.scope.launch {
             runCatching { account.signOut() }
             signedIn = false
+            availability = YtmAvailability.UNKNOWN
+            com.music.spotui.data.api.Api.clearAccountCaches(com.music.spotui.di.Graph.app)
+            com.music.spotui.data.api.LibraryEdits.resetAndReload()
             host.unload()
             AccountSync.listen.refresh()
         }

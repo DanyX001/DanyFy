@@ -148,8 +148,19 @@
     seek: (a) => { needPlayer().seekTo(Math.max(0, Number(a.ms) || 0) / 1000, true); return true; },
   };
 
+  const bodyText = () => {
+    try { return (document.body && (document.body.innerText || document.body.textContent) || '').toLowerCase(); } catch (e) { return ''; }
+  };
+  const isUnavailable = () => {
+    const t = bodyText();
+    if (!t) return false;
+    return !document.querySelector('#movie_player') && !document.querySelector('ytmusic-app') &&
+      (t.includes('not available in your') || t.includes('unavailable in your') || t.includes('not available in this country'));
+  };
+
   const announce = () => post({
     type: 'ready', page: gen, signedIn: cfg('LOGGED_IN') === true,
+    available: !isUnavailable(),
     clientVersion: cfg('INNERTUBE_CLIENT_VERSION') || null, hl: cfg('HL') || null, gl: cfg('GL') || null,
   });
 
@@ -168,8 +179,8 @@
       ),
   };
 
-  // Ready once the app's configuration is there (the player itself may come later, at the first song).
-  const wait = setInterval(() => { if (cfg('INNERTUBE_CLIENT_VERSION') !== undefined || player()) { clearInterval(wait); announce(); tick(); } }, 250);
+  // Ready once the app's configuration is there (or an unsupported-region promo page rendered).
+  const wait = setInterval(() => { if (isUnavailable() || cfg('INNERTUBE_CLIENT_VERSION') !== undefined || player()) { clearInterval(wait); announce(); tick(); } }, 250);
   // Media events (captured: they do not bubble) post the state as it changes; the slow tick is
   // the net for what no event says (the player's own state, a song the page started by itself).
   ['play', 'playing', 'pause', 'waiting', 'seeked', 'ended', 'emptied', 'loadedmetadata'].forEach((t) =>

@@ -147,4 +147,22 @@ class AudioRouteTest {
         assertEquals(listOf("b", "r"), AudioRoute.resumeList(rest, "b")!!.map { it.spotifyTrackId })
         assertNull(AudioRoute.resumeList(rest, "elsewhere"))
     }
+
+    @Test fun catalogTracksSuchAsYouTubeMusicRouteDirectlyWithoutSpotifyId() = runBlocking {
+        fun yt(vid: String, playable: Boolean = true) = SongsModel(
+            vid.hashCode(), "YT $vid", "Album", "Artist", "https://i/$vid",
+            "catalog:ytmusic:track:$vid", spotifyTrackId = "", playable = playable,
+        )
+        val a = yt("vidAAAAAAA1")
+        val b = yt("vidBBBBBBB2")
+        val local = SongsModel(1, "Local", "", "", "", "/storage/song.mp3")
+        assertEquals("ytmusic:track:vidAAAAAAA1", AudioRoute.trackKey(a))
+        assertEquals("", AudioRoute.trackKey(local))
+        assertTrue(AudioRoute.asks(AudioRoute.trackKey(a), hasAudioSource = true))
+        val (q, idx) = AudioRoute.queue(listOf(a, local, b), b)
+        assertEquals(listOf("ytmusic:track:vidAAAAAAA1", "ytmusic:track:vidBBBBBBB2"), q.map(AudioRoute::trackKey))
+        assertEquals(1, idx)
+        assertEquals(listOf(a, b), AudioRoute.songsFor("ytmusic:track:vidBBBBBBB2", listOf(a, b)) { null })
+        assertEquals(listOf(b), AudioRoute.songsFor("ytmusic:track:vidBBBBBBB2", null) { b })
+    }
 }

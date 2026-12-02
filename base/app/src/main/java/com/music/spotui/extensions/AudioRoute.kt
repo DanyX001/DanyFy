@@ -10,6 +10,18 @@ import java.io.IOException
  * block, shuffle. Without Android: [ExtensionAudio] plays what this decides.
  */
 object AudioRoute {
+    private const val CATALOG_PREFIX = "catalog:"
+
+    /**
+     * Key for `audio-source` extensions and local playback: the Spotify id on Spotify tracks,
+     * else the catalog uri (such as `ytmusic:track:…`). Empty on device files and episodes.
+     */
+    fun trackKey(s: SongsModel): String = when {
+        s.spotifyTrackId.isNotBlank() -> s.spotifyTrackId
+        s.url.startsWith(CATALOG_PREFIX) -> s.url.removePrefix(CATALOG_PREFIX)
+        else -> ""
+    }
+
     /** Whether a play of [trackId] asks the extensions first. Episodes and plays without an id never do. */
     fun asks(trackId: String?, hasAudioSource: Boolean): Boolean = hasAudioSource && !trackId.isNullOrBlank()
 
@@ -27,20 +39,21 @@ object AudioRoute {
      * Null: no song to give the extensions, Spotify plays.
      */
     suspend fun songsFor(trackId: String, given: List<SongsModel>?, lookup: suspend () -> SongsModel?): List<SongsModel>? {
-        if (given != null && given.any { it.spotifyTrackId == trackId }) return given
-        val one = lookup()?.takeIf { it.spotifyTrackId == trackId } ?: return null
+        if (given != null && given.any { trackKey(it) == trackId }) return given
+        val one = lookup()?.takeIf { trackKey(it) == trackId } ?: return null
         return listOf(one)
     }
 
     /**
-     * The local player's queue: the playable songs with a Spotify id, once each, in order, and
+     * The local player's queue: the playable songs with a key, once each, in order, and
      * where the picked one is in it (it is kept even when marked unplayable: it was picked).
      */
     fun queue(songs: List<SongsModel>, picked: SongsModel): Pair<List<SongsModel>, Int> {
-        val list = songs.filter { it.spotifyTrackId.isNotBlank() && (it.playable || it.spotifyTrackId == picked.spotifyTrackId) }
-            .distinctBy { it.spotifyTrackId }
+        val pk = trackKey(picked)
+        val list = songs.filter { trackKey(it).isNotBlank() && (it.playable || trackKey(it) == pk) }
+            .distinctBy(::trackKey)
             .ifEmpty { listOf(picked) }
-        return list to list.indexOfFirst { it.spotifyTrackId == picked.spotifyTrackId }.coerceAtLeast(0)
+        return list to list.indexOfFirst { trackKey(it) == pk }.coerceAtLeast(0)
     }
 
     /**
@@ -49,7 +62,7 @@ object AudioRoute {
      * engine moved on to ([targetId]); null when the engine went elsewhere (its own list is used then).
      */
     fun resumeList(rest: List<SongsModel>, targetId: String): List<SongsModel>? =
-        rest.indexOfFirst { it.spotifyTrackId == targetId }.takeIf { it >= 0 }?.let { rest.drop(it) }
+        rest.indexOfFirst { trackKey(it) == targetId }.takeIf { it >= 0 }?.let { rest.drop(it) }
 
     /**
      * Whether the local queue goes on after its last song as Spotify does after a list or a song
@@ -60,9 +73,9 @@ object AudioRoute {
     fun continues(fromExtensions: Boolean, lastId: String?, repeatAll: Boolean, autoplay: Boolean): Boolean =
         fromExtensions && !repeatAll && autoplay && !lastId.isNullOrBlank()
 
-    /** The songs the queue goes on with: [radio]'s playable ones with an id, once each, none of [queued] again. */
+    /** The songs the queue goes on with: [radio]'s playable ones with a key, once each, none of [queued] again. */
     fun continuation(radio: List<SongsModel>, queued: Collection<String>): List<SongsModel> =
-        radio.filter { it.spotifyTrackId.isNotBlank() && it.playable && it.spotifyTrackId !in queued }.distinctBy { it.spotifyTrackId }
+        radio.filter { trackKey(it).isNotBlank() && it.playable && trackKey(it) !in queued }.distinctBy(::trackKey)
 
     /**
      * Opens the stream an extension gave: [ask] answers it (`again`: the cached answer is dropped
@@ -94,9 +107,9 @@ object AudioRoute {
     private fun refusal(e: Throwable, status: (Throwable) -> Int?): Int? =
         generateSequence(e) { it.cause }.take(8).mapNotNull(status).firstOrNull { it in REFUSED }
 
-    /** The first song of a shuffle play: any playable song with an id, or null (Spotify shuffles). */
+    /** The first song of a shuffle play: any playable song with a key, or null (Spotify shuffles). */
     fun shufflePick(songs: List<SongsModel>, random: kotlin.random.Random = kotlin.random.Random.Default): SongsModel? =
-        songs.filter { it.spotifyTrackId.isNotBlank() && it.playable }.randomOrNull(random)
+        songs.filter { trackKey(it).isNotBlank() && it.playable }.randomOrNull(random)
 
     /** True when [e] or one of its causes says no extension gave usable audio ([NoAudioException]). */
     fun isNoAudio(e: Throwable?): Boolean = generateSequence(e) { it.cause }.take(8).any { it is NoAudioException }

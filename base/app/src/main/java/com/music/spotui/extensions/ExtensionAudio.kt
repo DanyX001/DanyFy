@@ -48,7 +48,7 @@ object ExtensionAudio {
      */
     fun forgetAllBut(playing: String?) { synchronized(known) { known.keys.removeIf { it != playing } } }
 
-    fun uri(s: SongsModel): Uri = Uri.Builder().scheme(SCHEME).authority("track").appendPath(s.spotifyTrackId)
+    fun uri(s: SongsModel): Uri = Uri.Builder().scheme(SCHEME).authority("track").appendPath(AudioRoute.trackKey(s))
         .appendQueryParameter("title", s.title).appendQueryParameter("artist", s.singer)
         .appendQueryParameter("album", s.album).appendQueryParameter("duration", s.durationMs.toString())
         .appendQueryParameter("cover", s.coverUri).build()
@@ -184,26 +184,27 @@ object ExtensionAudio {
         if (com.music.spotui.di.SongPlayer.isPlaying() || com.music.spotui.di.SongPlayer.isBuffering) return
         val count = if (com.music.spotui.data.DataSaver.metered) 1 else 2
         songs.asSequence()
-            .filter { it.spotifyTrackId.isNotBlank() && it.playable && !OfflineStore.isDownloaded(it.spotifyTrackId) }
-            .filter { known[it.spotifyTrackId]?.fresh != true }
+            .filter { AudioRoute.trackKey(it).isNotBlank() && it.playable && !OfflineStore.isDownloaded(AudioRoute.trackKey(it)) }
+            .filter { known[AudioRoute.trackKey(it)]?.fresh != true }
             .take(count).toList()
             .forEach { s ->
+                val key = AudioRoute.trackKey(s)
                 // A tap came meanwhile: its song is asked, not these (a slow source held the tap
                 // behind three asks ahead of up to 15 s each, seen with a large Liked Songs).
                 if (picking.get() > 0) return
-                if (!warming.add(s.spotifyTrackId)) return@forEach
+                if (!warming.add(key)) return@forEach
                 try {
                     val a = withContext(Dispatchers.IO) {
-                        Extensions.audio(Extensions.trackInfo(s.spotifyTrackId, s.title, s.singer, s.album, s.durationMs.toLong(), s.coverUri), timeoutMs = Extensions.PICK_AUDIO_MS)
+                        Extensions.audio(Extensions.trackInfo(key, s.title, s.singer, s.album, s.durationMs.toLong(), s.coverUri), timeoutMs = Extensions.PICK_AUDIO_MS)
                     } ?: return@forEach
-                    keep(s.spotifyTrackId, a)
+                    keep(key, a)
                     a.manifest?.let { m ->
                         withContext(Dispatchers.IO) {
                             runCatching { com.music.spotui.data.offline.DashLive.open(m, a.headers, com.music.spotui.data.offline.OfflineDownloader.DownloadUa).warm() }
                         }
                     }
                 } finally {
-                    warming.remove(s.spotifyTrackId)
+                    warming.remove(key)
                 }
             }
     }
@@ -271,7 +272,8 @@ object ExtensionAudio {
         songs: List<SongsModel>, picked: SongsModel, context: String, shuffle: Boolean, contextUri: String = "",
         isLatest: () -> Boolean = { true }, startMs: Long = 0L,
     ): Boolean {
-        if (picked.spotifyTrackId.isBlank() || !Extensions.hasAudioSource()) return false
+        val pickedKey = AudioRoute.trackKey(picked)
+        if (pickedKey.isBlank() || !Extensions.hasAudioSource()) return false
         // Another Spotify Connect device plays: the song goes there, played by Spotify.
         if (com.music.spotui.di.SongPlayer.keepsRemotePlayback() || com.music.spotui.di.SongPlayer.activeDevice.value != null) return false
         // A song asked ahead (the next one of the queue) is not asked again: the extension would
@@ -279,18 +281,18 @@ object ExtensionAudio {
         // A downloaded song plays from its file whatever the extensions have: asked first, a miss (after
         // up to 13 s) sent a song marked downloaded to Spotify's stream.
         Saved.load()
-        if (!OfflineStore.isDownloaded(picked.spotifyTrackId)) {
+        if (!OfflineStore.isDownloaded(pickedKey)) {
             // A tap waits [Extensions.PICK_AUDIO_MS] for the extensions, then Spotify plays the song.
             // The outer bound also covers a wait in the extension's queue or for extensions still loading.
             // The ask itself goes on longer: an answer that comes after Spotify started the song
             // takes it back to the extension where it is ([late]), rather than the user doing so by hand.
             picking.incrementAndGet()
-            val cached = known[picked.spotifyTrackId]?.takeIf { it.fresh }?.stream
+            val cached = known[pickedKey]?.takeIf { it.fresh }?.stream
             // Right after a launch the extension may still be starting: its "none" then only means it
             // was not asked. It is asked again once started (reported: a resume after a relaunch went to
             // Spotify, and the song was then held there for the whole session).
             val wasStarting = Extensions.starting()
-            val info = Extensions.trackInfo(picked.spotifyTrackId, picked.title, picked.singer, picked.album, picked.durationMs.toLong(), picked.coverUri)
+            val info = Extensions.trackInfo(pickedKey, picked.title, picked.singer, picked.album, picked.durationMs.toLong(), picked.coverUri)
             val ask = if (cached != null) null else late.async {
                 Extensions.audio(info, timeoutMs = Extensions.AUDIO_MS)
                     ?: if (wasStarting && Extensions.awaitStarted(START_WAIT_MS)) Extensions.audio(info, timeoutMs = Extensions.AUDIO_MS) else null
@@ -299,17 +301,17 @@ object ExtensionAudio {
                 cached ?: withTimeoutOrNull(Extensions.PICK_AUDIO_MS + 1_000) { ask!!.await() }
             } finally { picking.decrementAndGet() } ?: run {
                 if (ask != null && !ask.isCompleted) {
-                    app.myspoti.host.android.Logbook.log("audio: no extension audio for ${picked.title} within ${(Extensions.PICK_AUDIO_MS + 1_000) / 1000} s: Spotify plays it, the extension's answer is still awaited")
-                    awaited.add(picked.spotifyTrackId)
+                    app.myspoti.host.android.Logbook.log("audio: no extension audio for ${picked.title} within ${(Extensions.PICK_AUDIO_MS + 1_000) / 1000} s: fallback handles it, answer is still awaited")
+                    awaited.add(pickedKey)
                     late.launch {
-                        val s = try { runCatching { ask.await() }.getOrNull() } finally { awaited.remove(picked.spotifyTrackId) } ?: return@launch
-                        keep(picked.spotifyTrackId, s)
-                        withContext(Dispatchers.Main) { com.music.spotui.di.SongPlayer.extensionAnsweredLate(picked.spotifyTrackId) }
+                        val s = try { runCatching { ask.await() }.getOrNull() } finally { awaited.remove(pickedKey) } ?: return@launch
+                        keep(pickedKey, s)
+                        withContext(Dispatchers.Main) { com.music.spotui.di.SongPlayer.extensionAnsweredLate(pickedKey) }
                     }
-                } else app.myspoti.host.android.Logbook.log("audio: no extension had ${picked.title}: Spotify plays it")
+                } else app.myspoti.host.android.Logbook.log("audio: no extension had ${picked.title}")
                 return false
             }
-            keep(picked.spotifyTrackId, first)
+            keep(pickedKey, first)
         }
         // A newer tap answered meanwhile: nothing to build. The queue of a list of thousands (Liked
         // Songs) is built off the main thread: built on it, it held the screen until an ANR (#.money0).
@@ -331,32 +333,34 @@ object ExtensionAudio {
     suspend fun listGrew(uri: String, songs: List<SongsModel>) {
         if (!LocalPlayer.active.value || LocalPlayer.contextUri != uri) return
         val tracks = withContext(Dispatchers.Default) {
-            songs.filter { it.spotifyTrackId.isNotBlank() && it.playable }.distinctBy { it.spotifyTrackId }.map(::localTrack)
+            songs.filter { AudioRoute.trackKey(it).isNotBlank() && it.playable }.distinctBy(AudioRoute::trackKey).map(::localTrack)
         }
         withContext(Dispatchers.Main) { LocalPlayer.listGrew(uri, tracks) }
     }
 
     /** The local player's item for [s]: its file when downloaded, else asked to the extensions when it plays. */
-    fun localTrack(s: SongsModel): LocalTrack =
-        OfflineStore.tracks[s.spotifyTrackId]?.takeIf { OfflineStore.isDownloaded(s.spotifyTrackId) }?.let(OfflineStore::toLocalTrack) ?: LocalTrack(
-            id = OfflineStore.localIdOf(s.spotifyTrackId), uri = uri(s), title = s.title, artist = s.singer,
+    fun localTrack(s: SongsModel): LocalTrack {
+        val key = AudioRoute.trackKey(s)
+        return OfflineStore.tracks[key]?.takeIf { OfflineStore.isDownloaded(key) }?.let(OfflineStore::toLocalTrack) ?: LocalTrack(
+            id = OfflineStore.localIdOf(key), uri = uri(s), title = s.title, artist = s.singer,
             album = s.album, durationMs = s.durationMs.toLong(), artUri = Uri.parse(s.coverUri),
             speech = com.music.spotui.data.offline.episodeKeyOf(s) != null || s.url.startsWith("spotify:episode:"),
         )
+    }
 
     /**
      * Any play of the song [trackId] (SongPlayer.playSong): [songs] when the caller has the list
-     * or the song, else the song as Spotify describes it ([shown] once known), then [playList].
-     * False: Spotify plays.
+     * or the song, else the song as catalog describes it ([shown] once known), then [playList].
+     * False: fallback plays.
      */
     suspend fun route(
         trackId: String, songs: List<SongsModel>?, context: String, shuffle: Boolean, contextUri: String,
         isLatest: () -> Boolean = { true }, shown: (SongsModel) -> Unit = {}, startMs: Long = 0L,
     ): Boolean {
         val list = AudioRoute.songsFor(trackId, songs) { lookup(trackId) }
-            ?: run { app.myspoti.host.android.Logbook.log("audio: $trackId not found on Spotify, the extensions are not asked"); return false }
-        val picked = list.first { it.spotifyTrackId == trackId }
-        if (songs?.any { it.spotifyTrackId == trackId } != true) shown(picked)
+            ?: run { app.myspoti.host.android.Logbook.log("audio: $trackId not found in catalog, the extensions are not asked"); return false }
+        val picked = list.first { AudioRoute.trackKey(it) == trackId }
+        if (songs?.any { AudioRoute.trackKey(it) == trackId } != true) shown(picked)
         return playList(list, picked, context, shuffle, contextUri, isLatest, startMs)
     }
 
@@ -376,16 +380,19 @@ object ExtensionAudio {
      * [enqueue] for a song the caller already has (a list being queued): no look-up. Its download,
      * else the extension's stream; null when neither has it, Spotify's queue takes it then.
      */
-    fun queueTrack(s: SongsModel): LocalTrack? =
-        OfflineStore.tracks[s.spotifyTrackId]?.takeIf { OfflineStore.isDownloaded(s.spotifyTrackId) }?.let(OfflineStore::toLocalTrack)
-            ?: if (Extensions.hasAudioSource()) localTrack(s) else null
+    fun queueTrack(s: SongsModel): LocalTrack? {
+        val key = AudioRoute.trackKey(s)
+        return OfflineStore.tracks[key]?.takeIf { OfflineStore.isDownloaded(key) }?.let(OfflineStore::toLocalTrack)
+            ?: if (Extensions.hasAudioSource() && key.isNotBlank()) localTrack(s) else null
+    }
 
-    /** The song's title, artists, album and length from Spotify, for a play that knows only its uri. */
+    /** The song's title, artists, album and length from the catalog, for a play that knows only its uri. */
     private suspend fun lookup(trackId: String): SongsModel? = runCatching {
         kotlinx.coroutines.withTimeout(LOOKUP_MS) {
             val api = app.myspoti.host.android.MyspotiRuntime.api
-            api.ready.first { it }
-            com.music.spotui.di.Graph.api.songOf(api.catalog.track("spotify:track:$trackId"))
+            val lookupUri = if (':' in trackId) trackId else "spotify:track:$trackId"
+            if (lookupUri.startsWith("spotify:")) api.ready.first { it }
+            com.music.spotui.di.Graph.api.songOf(api.catalog.track(lookupUri))
         }
     }.getOrNull()
 

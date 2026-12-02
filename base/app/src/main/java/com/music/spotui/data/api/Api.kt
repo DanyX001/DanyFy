@@ -116,6 +116,19 @@ class Api constructor(
             canvasResolver.clear()
         }
 
+        /** Drop account-specific cached feeds & library when switching Music Account provider (preserves offline downloads). */
+        fun clearAccountCaches(context: android.content.Context) {
+            PlaylistFresh.drop(null)
+            albums = null; artists = null; home = null; library = null
+            libraryRoot = null; folders.clear(); newEpisodes = null
+            facets.clear()
+            LikedCache.tracks = null
+            ArtistCache.map.clear()
+            ScreenCache.clearAccountFeeds()
+            com.music.spotui.data.preferences.clearLibraryCache(context)
+            com.music.spotui.ui.screens.ContextViewModel.clearCache()
+        }
+
         /** Evict secondary in-memory caches when the system signals memory pressure. */
         fun trimMemory() {
             PlaylistFresh.drop(null)
@@ -177,6 +190,27 @@ class Api constructor(
      */
     private suspend fun readyToRead(): Boolean =
         api.ready.value || runCatching { app.myspoti.host.android.MyspotiRuntime.spotify.http.hasToken() }.getOrDefault(false) || ready()
+
+    private fun ytmChosen(): Boolean = com.music.spotui.di.YtmRuntime.chosen
+    private fun ytmSignedIn(): Boolean = ytmChosen() && com.music.spotui.di.YtmRuntime.signedIn
+    private fun ytmLibrary() = com.music.spotui.di.YtmRuntime.account.library
+
+    private suspend fun readyForCatalog(): Boolean {
+        if (ytmSignedIn()) return true
+        if (com.music.spotui.data.preferences.AccountProviderPref.id != app.myspoti.api.account.AccountProviders.SPOTIFY) {
+            return api.ready.value || runCatching { app.myspoti.host.android.MyspotiRuntime.spotify.http.hasToken() }.getOrDefault(false)
+        }
+        return readyToRead()
+    }
+
+    private fun ytmErrorMessage(t: Throwable): String = when (t) {
+        is app.myspoti.ytmusic.YtmUnavailableException -> context.getString(R.string.settings_ytm_unavailable)
+        is app.myspoti.api.account.SignedOut -> context.getString(R.string.settings_ytm_signed_out)
+        else -> t.message ?: "error"
+    }
+
+    private fun notSignedInForAccount(): String =
+        if (ytmChosen()) context.getString(R.string.settings_ytm_signed_out) else notSignedIn()
 
     private suspend fun diskHome(): HomeFeedModel? =
         withContext(Dispatchers.IO) { ScreenCache.home.read() }?.also { HomeCache.home = it }
@@ -294,15 +328,17 @@ class Api constructor(
     private fun artistOf(a: Artist) = ArtistsModel(name = a.name, coverUri = cover(a.images), id = idOf(a.uri))
 
     private fun playlistEntry(p: Playlist) = LibraryEntry(
-        spotifyId = p.uri.substringAfterLast(':'),
+        spotifyId = idOf(p.uri),
         name = p.name,
         subtitle = context.getString(R.string.assisted_curation_search_playlist) + (p.owner?.let { " • $it" } ?: ""),
         coverUri = cover(p.images),
         isPlaylist = true,
+        uri = p.uri,
+        ownerUri = p.ownerUri.orEmpty(),
     )
 
     private fun homeItem(c: MediaCard): HomeItem? {
-        val id = c.uri.substringAfterLast(':')
+        val id = idOf(c.uri)
         val image = cover(c.images)
         return when (c.kind) {
             MediaKind.ALBUM -> HomeItem.Album(id = id, name = c.title, imageUrl = image, subtitle = c.subtitle ?: context.getString(R.string.album_type_album), artists = c.subtitle.orEmpty())
@@ -340,6 +376,7 @@ class Api constructor(
 
     /** Artists the user follows (library "Artists" filter). */
     suspend fun getFollowedArtists(): List<ArtistsModel> {
+        if (com.music.spotui.data.preferences.AccountProviderPref.id != app.myspoti.api.account.AccountProviders.SPOTIFY && !api.ready.value) return emptyList()
         if (!ready()) return emptyList()
         val out = ArrayList<ArtistsModel>()
         var offset = 0
@@ -369,6 +406,7 @@ class Api constructor(
      * is read and its shows kept: the unfiltered list carries them whatever the filters are called.
      */
     suspend fun followedShows(): Result<List<LibraryEntry>> {
+        if (com.music.spotui.data.preferences.AccountProviderPref.id != app.myspoti.api.account.AccountProviders.SPOTIFY && !api.ready.value) return Result.success(emptyList())
         if (!ready()) return Result.failure(IllegalStateException(notSignedIn()))
         val filtered = readShows(LibraryFilter.PODCASTS)
         val shows = if (filtered.getOrNull().isNullOrEmpty()) readShows(LibraryFilter.ALL).takeIf { it.isSuccess || filtered.isFailure } ?: filtered else filtered
@@ -412,6 +450,7 @@ class Api constructor(
      * an hour, so opening the screen again asks nothing.
      */
     suspend fun getNewEpisodes(): List<SongsModel> {
+        if (com.music.spotui.data.preferences.AccountProviderPref.id != app.myspoti.api.account.AccountProviders.SPOTIFY && !api.ready.value) return emptyList()
         if (!ready()) return emptyList()
         newEpisodes?.let { (at, list) -> if (System.currentTimeMillis() - at < NEW_EPISODES_TTL_MS) return list }
         val shows = getFollowedShows().filter { it.spotifyId.startsWith(SHOW_PREFIX) }.map { it.spotifyId.removePrefix(SHOW_PREFIX) }
@@ -431,6 +470,75 @@ class Api constructor(
     suspend fun getHomeFeed(facet: String = ""): Flow<Response<HomeFeedModel>> = flow {
         val cached = if (facet.isEmpty()) HomeCache.home ?: diskHome() else HomeCache.facets[facet]
         cached?.let { emit(Response.Success(it)) } ?: emit(Response.Loading())
+        if (ytmChosen()) {
+            if (!com.music.spotui.di.YtmRuntime.signedIn) {
+                if (cached == null) emit(Response.Error(context.getString(R.string.settings_ytm_signed_out)))
+                return@flow
+            }
+            if (facet.isNotEmpty()) {
+                emit(Response.Success(HomeFeedModel(sections = emptyList())))
+                return@flow
+            }
+            runCatching {
+                coroutineScope {
+                    val playlistsJob = async { runCatching { ytmLibrary().playlists() } }
+                    val historyJob = async { runCatching { ytmLibrary().history(20) } }
+                    val playlists = playlistsJob.await().getOrThrow()
+                    val history = historyJob.await().getOrElse { emptyList() }
+                    val libraryItems = listOf(
+                        HomeItem.Playlist(
+                            name = context.getString(R.string.collection_liked_songs_title),
+                            imageUrl = LIKED_COVER,
+                            subtitle = context.getString(R.string.assisted_curation_search_playlist),
+                            id = LIKED_SONGS_ID,
+                        ),
+                    ) + playlists.take(20).map { p ->
+                        HomeItem.Playlist(
+                            name = p.name,
+                            imageUrl = cover(p.images),
+                            subtitle = p.owner?.let { context.getString(R.string.assisted_curation_search_playlist) + " • $it" }
+                                ?: context.getString(R.string.assisted_curation_search_playlist),
+                            id = idOf(p.uri),
+                        )
+                    }
+                    val recentAlbums = history.mapNotNull { t ->
+                        val al = t.album ?: return@mapNotNull null
+                        if (al.name.isBlank()) return@mapNotNull null
+                        val img = cover(al.images).ifBlank { cover(t.album?.images.orEmpty()) }
+                        HomeItem.Album(
+                            id = idOf(al.uri),
+                            name = al.name,
+                            imageUrl = img,
+                            subtitle = t.artists.joinToString(", ") { it.name },
+                            artists = t.artists.joinToString(", ") { it.name },
+                        )
+                    }.distinctBy { it.id.ifBlank { it.name.lowercase() } }.take(20)
+                    val sections = listOfNotNull(
+                        HomeSection(title = context.getString(R.string.navigationbar_musicappitems_yourlibrary_title), items = libraryItems).takeIf { libraryItems.isNotEmpty() },
+                        HomeSection(title = context.getString(R.string.aa_recent), items = recentAlbums).takeIf { recentAlbums.isNotEmpty() },
+                    )
+                    HomeFeedModel(sections = sections)
+                }
+            }.fold(
+                onSuccess = { model ->
+                    com.music.spotui.di.YtmRuntime.noteAvailable()
+                    HomeCache.home = model
+                    ScreenCache.home.write(model)
+                    emit(Response.Success(model))
+                },
+                onFailure = {
+                    if (it is CancellationException) throw it
+                    com.music.spotui.di.YtmRuntime.noteError(it)
+                    Log.e("Api", "getHomeFeed(ytm) failed", it)
+                    if (cached == null) emit(Response.Error(ytmErrorMessage(it)))
+                },
+            )
+            return@flow
+        }
+        if (com.music.spotui.data.preferences.AccountProviderPref.id != app.myspoti.api.account.AccountProviders.SPOTIFY && !api.ready.value) {
+            if (cached == null) emit(Response.Error(notSignedIn()))
+            return@flow
+        }
         if (!ready()) { if (cached == null) emit(Response.Error(notSignedIn())); return@flow }
         // Any facet Spotify offers: a top chip, or one opened beside it (Music > Following).
         runCatching { api.home.feed(facet, itemsPerShelf = 20) }.fold(
@@ -454,10 +562,17 @@ class Api constructor(
     suspend fun searchTracks(query: String): Flow<Response<List<SongsModel>>> = flow {
         emit(Response.Loading())
         if (query.isBlank()) { emit(Response.Success(emptyList())); return@flow }
-        if (!ready()) { emit(Response.Error(notSignedIn())); return@flow }
+        if (!readyForCatalog()) { emit(Response.Error(notSignedInForAccount())); return@flow }
         runCatching { api.search.tracks(query, limit = 30).items.map(::songOf) }.fold(
-            onSuccess = { emit(Response.Success(it)) },
-            onFailure = { Log.e("Api", "searchTracks failed", it); emit(Response.Error(it.message ?: "error")) },
+            onSuccess = {
+                if (ytmSignedIn()) com.music.spotui.di.YtmRuntime.noteAvailable()
+                emit(Response.Success(it))
+            },
+            onFailure = {
+                if (ytmChosen()) com.music.spotui.di.YtmRuntime.noteError(it)
+                Log.e("Api", "searchTracks failed", it)
+                emit(Response.Error(if (ytmChosen()) ytmErrorMessage(it) else (it.message ?: "error")))
+            },
         )
     }.flowOn(Dispatchers.Default)
 
@@ -465,10 +580,13 @@ class Api constructor(
     suspend fun searchEverything(query: String): Flow<Response<SearchResults>> = flow {
         emit(Response.Loading())
         if (query.isBlank()) { emit(Response.Success(SearchResults())); return@flow }
-        if (!readyToRead()) { emit(Response.Error(notSignedIn())); return@flow }
+        if (!readyForCatalog()) { emit(Response.Error(notSignedInForAccount())); return@flow }
         val music = runCatching { api.search.all(query, limit = 20) }.getOrElse {
-            Log.e("Api", "searchEverything failed", it); emit(Response.Error(it.message ?: "error")); return@flow
+            if (ytmChosen()) com.music.spotui.di.YtmRuntime.noteError(it)
+            Log.e("Api", "searchEverything failed", it)
+            emit(Response.Error(if (ytmChosen()) ytmErrorMessage(it) else (it.message ?: "error"))); return@flow
         }
+        if (ytmSignedIn()) com.music.spotui.di.YtmRuntime.noteAvailable()
         val base = SearchResults(
             songs = music.tracks.items.map(::songOf),
             albums = music.albums.items.map(::albumOf),
@@ -476,6 +594,7 @@ class Api constructor(
             playlists = music.playlists.items.map(::playlistEntry),
         )
         emit(Response.Success(base))
+        if (!api.ready.value) return@flow
         val (shows, episodes) = coroutineScope {
             val s = async { runCatching { api.search.shows(query, limit = 12).items }.getOrDefault(emptyList()) }
             val e = async { runCatching { api.search.episodes(query, limit = 12).items }.getOrDefault(emptyList()) }
@@ -678,7 +797,7 @@ class Api constructor(
                 // and showed empty (reported). Each opens by the kind its uri says (categoryEntryRoute).
                 api.home.category(pageUri).shelves.flatMap { it.items }.distinctBy { it.uri }.mapNotNull { c ->
                     if (c.kind !in CATEGORY_KINDS) return@mapNotNull null
-                    LibraryEntry(c.uri.substringAfterLast(':'), c.title, c.subtitle.orEmpty(), cover(c.images), isPlaylist = c.kind == MediaKind.PLAYLIST, uri = c.uri)
+                    LibraryEntry(idOf(c.uri), c.title, c.subtitle.orEmpty(), cover(c.images), isPlaylist = c.kind == MediaKind.PLAYLIST, uri = c.uri)
                 }
             } else api.search.playlists(genre, limit = 24).items.map(::playlistEntry)
         }
@@ -702,7 +821,7 @@ class Api constructor(
     suspend fun getArtistOverview(artistName: String, knownArtistId: String = ""): Flow<Response<ArtistOverviewModel>> = flow {
         emit(Response.Loading())
         if (artistName.isBlank() && knownArtistId.isBlank()) { emit(Response.Success(ArtistOverviewModel(name = artistName))); return@flow }
-        if (!ready()) { emit(Response.Error(notSignedIn())); return@flow }
+        if (!readyForCatalog()) { emit(Response.Error(notSignedInForAccount())); return@flow }
         val uri = when {
             // An artist of another provider: its Spotify page when Spotify has the same name, else its own.
             knownArtistId.contains(':') ->
@@ -860,8 +979,9 @@ class Api constructor(
      * with [full] (a pull-to-refresh), every page is read.
      */
     suspend fun getLikedPage(full: Boolean = false): Flow<Response<ContextPageModel>> = flow {
+        val collectionUri = if (ytmChosen()) "${app.myspoti.ytmusic.Ytm.PROVIDER}:collection:tracks" else "spotify:collection:tracks"
         fun page(tracks: List<SongsModel>, complete: Boolean) = ContextPageModel(
-            uri = "spotify:collection:tracks",
+            uri = collectionUri,
             type = "liked",
             name = context.getString(R.string.collection_liked_songs_title),
             coverUri = "",
@@ -876,6 +996,31 @@ class Api constructor(
             SongPlayer.registerLikedSongs(it.map { s -> s.url }, it)
             emit(Response.Success(page(it, true)))
         } ?: emit(Response.Loading())
+        if (ytmChosen()) {
+            if (!com.music.spotui.di.YtmRuntime.signedIn) {
+                if (LikedCache.tracks == null) emit(Response.Error(context.getString(R.string.settings_ytm_signed_out)))
+                return@flow
+            }
+            val stream = LikedCache.tracks == null
+            val tracks = runCatching {
+                ytmLibrary().streamLiked { batch, done ->
+                    if (stream && !done) emit(Response.Success(page(batch.map(::songOf), false)))
+                }.map(::songOf)
+            }.getOrElse {
+                if (it is CancellationException) throw it
+                com.music.spotui.di.YtmRuntime.noteError(it)
+                Log.e("Api", "getLikedPage(ytm) failed", it)
+                if (LikedCache.tracks == null) emit(Response.Error(ytmErrorMessage(it)))
+                return@flow
+            }
+            com.music.spotui.di.YtmRuntime.noteAvailable()
+            LikedCache.tracks = tracks
+            ScreenCache.liked.write(tracks)
+            ScreenCache.markLikedFull()
+            SongPlayer.registerLikedSongs(tracks.map { it.url }, tracks)
+            emit(Response.Success(page(tracks, true)))
+            return@flow
+        }
         if (!ready()) { if (LikedCache.tracks == null) emit(Response.Error(notSignedIn())); return@flow }
         val known = LikedCache.tracks
         if (!full && known != null) {
@@ -917,6 +1062,14 @@ class Api constructor(
      * known, so the list is right at once without loading every page again.
      */
     suspend fun mergeLikedHead(): List<SongsModel>? = runCatching {
+        if (ytmChosen()) {
+            if (!com.music.spotui.di.YtmRuntime.signedIn) return null
+            val all = ytmLibrary().streamLiked { _, _ -> }.map(::songOf)
+            LikedCache.tracks = all
+            withContext(Dispatchers.IO) { ScreenCache.liked.write(all) }
+            SongPlayer.registerLikedSongs(all.map { it.url }, all)
+            return all
+        }
         if (!ready()) return null
         val head = likedHead()
         val merged = LikedCache.merge(head, LikedCache.tracks.orEmpty())
@@ -968,7 +1121,7 @@ class Api constructor(
             SongPlayer.registerContext(saved.tracks.map { it.url }, uri, saved.tracks)
             emit(Response.Success(saved))
         }
-        if (!ready()) { if (saved == null) emit(Response.Error(notSignedIn())); return@flow }
+        if (!readyForCatalog()) { if (saved == null) emit(Response.Error(notSignedInForAccount())); return@flow }
         val (album, tracks) = runCatching {
             coroutineScope {
                 val a = async { api.catalog.album(uri) }
@@ -984,7 +1137,13 @@ class Api constructor(
                 }
                 a.await() to t.await()
             }
-        }.getOrElse { if (saved == null) emit(Response.Error(context.getString(R.string.album_not_found))); return@flow }
+        }.getOrElse {
+            if (it is CancellationException) throw it
+            if (ytmChosen()) com.music.spotui.di.YtmRuntime.noteError(it)
+            if (saved == null) emit(Response.Error(if (it is app.myspoti.ytmusic.YtmUnavailableException) ytmErrorMessage(it) else context.getString(R.string.album_not_found)))
+            return@flow
+        }
+        if (ytmSignedIn()) com.music.spotui.di.YtmRuntime.noteAvailable()
         val songs = tracks.map { songOf(it).copy(album = album.name, coverUri = cover(album.images), albumId = albumId) }
         SongPlayer.registerContext(songs.map { it.url }, uri, songs)
         val type = context.getString(when (album.type) {
@@ -1028,8 +1187,74 @@ class Api constructor(
      */
     suspend fun getPlaylistPage(playlistId: String, force: Boolean = false): Flow<Response<ContextPageModel>> = flow {
         emit(Response.Loading())
+        val isYtm = playlistId.startsWith("${app.myspoti.ytmusic.Ytm.PROVIDER}:") || (!playlistId.contains(':') && ytmChosen())
+        val uri = when {
+            playlistId.contains(':') -> playlistId
+            isYtm -> "${app.myspoti.ytmusic.Ytm.PROVIDER}:playlist:$playlistId"
+            else -> "spotify:playlist:$playlistId"
+        }
+        if (isYtm) {
+            if (!com.music.spotui.di.YtmRuntime.signedIn) {
+                emit(Response.Error(context.getString(R.string.settings_ytm_signed_out)))
+                return@flow
+            }
+            val fresh = if (force) null else PlaylistFresh.get(uri)
+            if (fresh != null) {
+                val cachedPl = HomeCache.libraryRoot?.firstOrNull { it.uri == uri || it.spotifyId == uri }
+                val total = fresh.sumOf { it.durationMs.toLong() }
+                val count = context.resources.getQuantityString(R.plurals.liked_songs_header_metadata_text, fresh.size, fresh.size)
+                val durationAndCount = if (fresh.isNotEmpty()) (if (total > 0) "${durationLabel(total)} / $count" else count) else ""
+                val cover = cachedPl?.coverUri.orEmpty().ifBlank { com.music.spotui.ui.components.mosaicCoverFor(fresh.take(200).map { it.coverUri }) }
+                SongPlayer.registerContext(fresh.map { it.url }, uri, fresh)
+                emit(Response.Success(ContextPageModel(
+                    uri = uri, type = "playlist", name = cachedPl?.name ?: "Playlist", coverUri = cover,
+                    ownerName = cachedPl?.subtitle?.substringAfter("• ")?.takeIf { cachedPl.subtitle.contains("• ") }.orEmpty(),
+                    metaLine = durationAndCount, tracks = fresh, complete = true,
+                )))
+                return@flow
+            }
+            val result = runCatching {
+                var emitted = 0
+                ytmLibrary().streamPlaylist(uri) { pl, tracks, done ->
+                    val songs = tracks.map(::songOf)
+                    SongPlayer.registerContext(songs.map { it.url }, uri, songs)
+                    if (done) PlaylistFresh.put(uri, songs)
+                    val total = songs.sumOf { it.durationMs.toLong() }
+                    val count = if (songs.isNotEmpty()) context.resources.getQuantityString(R.plurals.liked_songs_header_metadata_text, songs.size, songs.size) else ""
+                    val meta = if (songs.isNotEmpty()) (if (total > 0) "${durationLabel(total)} / $count" else count) else ""
+                    val cachedPl = HomeCache.libraryRoot?.firstOrNull { it.uri == uri || it.spotifyId == uri }
+                    val coverUri = big(pl.images).ifBlank { cachedPl?.coverUri.orEmpty() }
+                        .ifBlank { com.music.spotui.ui.components.mosaicCoverFor(songs.take(200).map { it.coverUri }) }
+                    val title = pl.name.takeIf { it != "Playlist" } ?: cachedPl?.name ?: pl.name
+                    if (done || songs.size - emitted >= 50 || emitted == 0) {
+                        emitted = songs.size
+                        emit(Response.Success(ContextPageModel(
+                            uri = uri,
+                            type = "playlist",
+                            name = title,
+                            coverUri = coverUri,
+                            description = pl.description.orEmpty(),
+                            ownerName = pl.owner.orEmpty(),
+                            ownerUri = pl.ownerUri.orEmpty(),
+                            metaLine = meta,
+                            tracks = songs,
+                            complete = done,
+                        )))
+                    }
+                }
+            }
+            result.fold(
+                onSuccess = { com.music.spotui.di.YtmRuntime.noteAvailable() },
+                onFailure = {
+                    if (it is CancellationException) throw it
+                    com.music.spotui.di.YtmRuntime.noteError(it)
+                    Log.e("Api", "getPlaylistPage(ytm) failed", it)
+                    emit(Response.Error(if (it is app.myspoti.ytmusic.YtmUnavailableException) ytmErrorMessage(it) else context.getString(R.string.playlist_not_found)))
+                },
+            )
+            return@flow
+        }
         if (!ready()) { emit(Response.Error(notSignedIn())); return@flow }
-        val uri = "spotify:playlist:$playlistId"
         val fresh = if (force) null else PlaylistFresh.get(uri)
         // The first songs are asked for together with the playlist's details, not after them.
         val flowScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext())
@@ -1123,10 +1348,10 @@ class Api constructor(
             coverUri = "", isPlaylist = false, folderUri = item.uri, childCount = item.count ?: 0,
             uri = item.uri, pinned = item.pinned, addedAt = item.addedAt.orEmpty(),
         )
-        MediaKind.PLAYLIST -> LibraryEntry(item.uri.substringAfterLast(':'), item.name,
+        MediaKind.PLAYLIST -> LibraryEntry(idOf(item.uri), item.name,
             context.getString(R.string.assisted_curation_search_playlist) + (item.subtitle?.let { " • $it" } ?: ""), cover(item.images), isPlaylist = true,
             uri = item.uri, pinned = item.pinned, addedAt = item.addedAt.orEmpty(), ownerUri = item.ownerUri.orEmpty())
-        MediaKind.ALBUM -> LibraryEntry(item.uri.substringAfterLast(':'), item.name,
+        MediaKind.ALBUM -> LibraryEntry(idOf(item.uri), item.name,
             context.getString(R.string.album_type_album) + (item.subtitle?.let { " • $it" } ?: ""), cover(item.images), isPlaylist = false, artists = item.subtitle.orEmpty(),
             uri = item.uri, pinned = item.pinned, addedAt = item.addedAt.orEmpty())
         MediaKind.COLLECTION -> if (item.uri == "spotify:collection:tracks") null
@@ -1144,6 +1369,30 @@ class Api constructor(
     /** Flat library (Android Auto, pickers): Liked Songs, playlists, then albums. */
     suspend fun getLibrary(): Flow<Response<List<LibraryEntry>>> = flow {
         HomeCache.library?.let { emit(Response.Success(it)) } ?: emit(Response.Loading())
+        if (ytmChosen()) {
+            if (!com.music.spotui.di.YtmRuntime.signedIn) {
+                if (HomeCache.library == null) emit(Response.Error(context.getString(R.string.settings_ytm_signed_out)))
+                return@flow
+            }
+            runCatching { listOf(likedEntry()) + ytmLibrary().playlists().map(::playlistEntry) }.fold(
+                onSuccess = {
+                    com.music.spotui.di.YtmRuntime.noteAvailable()
+                    HomeCache.library = it
+                    emit(Response.Success(it))
+                },
+                onFailure = {
+                    if (it is CancellationException) throw it
+                    com.music.spotui.di.YtmRuntime.noteError(it)
+                    Log.e("Api", "getLibrary(ytm) failed", it)
+                    if (HomeCache.library == null) emit(Response.Error(ytmErrorMessage(it)))
+                },
+            )
+            return@flow
+        }
+        if (com.music.spotui.data.preferences.AccountProviderPref.id != app.myspoti.api.account.AccountProviders.SPOTIFY && !api.ready.value) {
+            if (HomeCache.library == null) emit(Response.Error(notSignedIn()))
+            return@flow
+        }
         if (!ready()) { if (HomeCache.library == null) emit(Response.Error(notSignedIn())); return@flow }
         runCatching {
             val playlists = api.playlists.mine().map(::playlistEntry)
@@ -1159,6 +1408,31 @@ class Api constructor(
     suspend fun getLibraryRoot(): Flow<Response<List<LibraryEntry>>> = flow {
         if (HomeCache.libraryRoot == null) HomeCache.libraryRoot = withContext(Dispatchers.IO) { ScreenCache.libraryRoot.read() }
         HomeCache.libraryRoot?.let { emit(Response.Success(it)) } ?: emit(Response.Loading())
+        if (ytmChosen()) {
+            if (!com.music.spotui.di.YtmRuntime.signedIn) {
+                if (HomeCache.libraryRoot == null) emit(Response.Error(context.getString(R.string.settings_ytm_signed_out)))
+                return@flow
+            }
+            runCatching { listOf(likedEntry()) + ytmLibrary().playlists().map(::playlistEntry) }.fold(
+                onSuccess = {
+                    com.music.spotui.di.YtmRuntime.noteAvailable()
+                    HomeCache.libraryRoot = it
+                    ScreenCache.libraryRoot.write(it)
+                    emit(Response.Success(it))
+                },
+                onFailure = {
+                    if (it is CancellationException) throw it
+                    com.music.spotui.di.YtmRuntime.noteError(it)
+                    Log.e("Api", "getLibraryRoot(ytm) failed", it)
+                    if (HomeCache.libraryRoot == null) emit(Response.Error(ytmErrorMessage(it)))
+                },
+            )
+            return@flow
+        }
+        if (com.music.spotui.data.preferences.AccountProviderPref.id != app.myspoti.api.account.AccountProviders.SPOTIFY && !api.ready.value) {
+            if (HomeCache.libraryRoot == null) emit(Response.Error(notSignedIn()))
+            return@flow
+        }
         if (!ready()) { if (HomeCache.libraryRoot == null) emit(Response.Error(notSignedIn())); return@flow }
         runCatching { listOf(likedEntry()) + libraryLevel(null).mapNotNull(::entryOf) }.fold(
             onSuccess = { HomeCache.libraryRoot = it; ScreenCache.libraryRoot.write(it); PagePrefetch.schedule(it); emit(Response.Success(it)) },
@@ -1169,6 +1443,10 @@ class Api constructor(
     /** The folders and playlists inside one library folder. */
     suspend fun getLibraryFolder(folderUri: String): Flow<Response<List<LibraryEntry>>> = flow {
         HomeCache.folders[folderUri]?.let { emit(Response.Success(it)) } ?: emit(Response.Loading())
+        if (com.music.spotui.data.preferences.AccountProviderPref.id != app.myspoti.api.account.AccountProviders.SPOTIFY && !api.ready.value) {
+            if (HomeCache.folders[folderUri] == null) emit(Response.Error(notSignedInForAccount()))
+            return@flow
+        }
         if (!ready()) { if (HomeCache.folders[folderUri] == null) emit(Response.Error(notSignedIn())); return@flow }
         runCatching { libraryLevel(folderUri).mapNotNull(::entryOf) }.fold(
             onSuccess = { HomeCache.folders[folderUri] = it; emit(Response.Success(it)) },

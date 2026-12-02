@@ -847,6 +847,10 @@
     <string name="settings_account_provider_none">None</string>
     <string name="settings_ytm_account_title">YouTube Music account</string>
     <string name="settings_ytm_signed_in">Signed in</string>
+    <string name="settings_ytm_checking">Signed in: checking YouTube Music access…</string>
+    <string name="settings_ytm_unavailable">YouTube Music is unavailable in your country or region</string>
+    <string name="settings_ytm_signed_in_unavailable">Signed in, but YouTube Music is unavailable in your country or region</string>
+    <string name="settings_ytm_signed_in_error">Signed in, could not reach YouTube Music right now</string>
     <string name="settings_ytm_signed_out">Not signed in: tap to sign in</string>
     <string name="settings_ytm_sign_out">Sign out of YouTube Music</string>
     <string name="settings_ytm_sign_in_title">Sign in to YouTube Music</string>

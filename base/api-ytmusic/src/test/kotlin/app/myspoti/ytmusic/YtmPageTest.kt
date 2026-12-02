@@ -117,4 +117,26 @@ class YtmPageTest {
         val s = YtmPage.parseState(Json.parseToJsonElement("""{"trackId":"vidAAAAAAA1","paused":false,"buffering":true,"positionMs":1200,"durationMs":5000,"ad":true,"at":10}"""))!!
         assertEquals("vidAAAAAAA1", s.trackId); assertTrue(s.buffering); assertTrue(s.ad); assertEquals(1200, s.positionAt(99_999))
     }
+
+    @Test fun `a page unavailable in this country stays not ready even when signed in`() = runTest {
+        val host = object : PageHost {
+            override val messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
+            override val loads = MutableSharedFlow<String>(extraBufferCapacity = 8)
+            override suspend fun evaluate(script: String) {
+                if (script.startsWith("window.__mspPageGen = ")) {
+                    val gen = script.removePrefix("window.__mspPageGen = ").substringBefore(';').toInt()
+                    messages.tryEmit("""{"type":"ready","page":$gen,"signedIn":true,"available":false}""")
+                }
+            }
+            override suspend fun navigate(url: String) {}
+        }
+        val bridge = app.myspoti.web.PageBridge(host, YtmPage.SCRIPT, backgroundScope)
+        val page = YtmPage(host, bridge, backgroundScope, wallClock = { testScheduler.currentTime })
+        runCurrent()
+        host.loads.emit(Ytm.HOME_URL); runCurrent()
+        assertTrue(bridge.ready.value)
+        assertEquals(true, page.signedIn)
+        assertFalse(page.available)
+        assertFalse(page.ready.value)
+    }
 }

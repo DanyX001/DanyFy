@@ -123,4 +123,53 @@ class InnerTubeTest {
         assertEquals("Artist A", m.artistPage("ytmusic:artist:UCartistA000000000000000").artist.name)
         assertNull(m.isrc("ytmusic:track:vidAAAAAAA1"))
     }
+
+    @Test fun `region unavailability throws YtmUnavailableException rather than SignedOut`() = runTest {
+        val rec = Interceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(403).message("Forbidden")
+                .body("""{"error":{"code":403,"message":"YouTube Music is not available in your country.","status":"PERMISSION_DENIED"}}"""
+                    .toResponseBody("application/json".toMediaType()))
+                .build()
+        }
+        val tube = InnerTube(OkHttpClient.Builder().addInterceptor(rec).build(), cookies = { cookie }, clientVersion = { "1.2.3" }, nowSeconds = { 1_700_000_000 })
+        assertTrue(runCatching { tube.browse("FEmusic_liked_playlists") }.exceptionOrNull() is YtmUnavailableException)
+        val host = object : app.myspoti.web.PageHost {
+            override val messages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
+            override val loads = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
+            override suspend fun evaluate(script: String) {}
+            override suspend fun navigate(url: String) {}
+        }
+        val account = YtmAccount(
+            host,
+            cookies = object : app.myspoti.web.SessionCookies {
+                override suspend fun header(url: String) = cookie
+                override suspend fun clear() {}
+            },
+            http = OkHttpClient.Builder().addInterceptor(rec).build(),
+            scope = backgroundScope,
+        )
+        assertEquals(YtmAvailability.UNAVAILABLE_IN_REGION, account.probeAvailability())
+    }
+
+    @Test fun `streamLiked and streamPlaylist walk continuation pages once`() = runTest {
+        val rec = Recorded { r, body ->
+            when {
+                r.url.queryParameter("ctoken") == "TOKEN-PAGE-2" -> fixtureText("liked-more")
+                "FEmusic_liked_playlists" in body -> fixtureText("playlists")
+                "VLLM" in body || "VLPLroadmix0001" in body -> fixtureText("liked")
+                else -> "{}"
+            }
+        }
+        val lib = YtmLibrary(api(rec))
+        val likedBatches = ArrayList<Int>()
+        val allLiked = lib.streamLiked { list, _ -> likedBatches += list.size }
+        assertEquals(listOf("Song One", "Song Two", "Song Three"), allLiked.map { it.name })
+        assertEquals(listOf(2, 3), likedBatches)
+        rec.requests.clear()
+        val (pl, plTracks) = lib.streamPlaylist("ytmusic:playlist:PLroadmix0001") { _, _, _ -> }
+        assertEquals("ytmusic:playlist:PLroadmix0001", pl.uri)
+        assertEquals(3, pl.trackCount)
+        assertEquals(listOf("Song One", "Song Two", "Song Three"), plTracks.map { it.name })
+        assertEquals(2, rec.requests.size)
+    }
 }

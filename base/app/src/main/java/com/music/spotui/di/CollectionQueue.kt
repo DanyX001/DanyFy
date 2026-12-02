@@ -50,11 +50,11 @@ object CollectionQueue {
     /** Every song of the playlist, album or Liked Songs [uri]; null when it cannot be read. */
     private suspend fun read(uri: String): List<SongsModel>? {
         val api = Graph.api
-        val id = uri.substringAfterLast(':')
+        val id = if (uri.startsWith("spotify:")) uri.substringAfterLast(':') else uri
         val flow = when {
-            uri.startsWith("spotify:album:") -> api.getAlbumPage(id)
-            uri == "spotify:collection:tracks" -> api.getLikedPage()
-            uri.startsWith("spotify:playlist:") -> api.getPlaylistPage(id)
+            uri.startsWith("spotify:album:") || uri.startsWith("ytmusic:album:") -> api.getAlbumPage(id)
+            uri == "spotify:collection:tracks" || uri == "ytmusic:collection:tracks" -> api.getLikedPage()
+            uri.startsWith("spotify:playlist:") || uri.startsWith("ytmusic:playlist:") -> api.getPlaylistPage(id)
             else -> return null
         }
         val last = withTimeoutOrNull(READ_MS) { flow.first { it is Response.Error || (it is Response.Success && it.data.complete) } }

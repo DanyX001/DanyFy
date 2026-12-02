@@ -42,8 +42,10 @@ object ScreenCache {
 
     fun markLikedFull() { io.launch { runCatching { File(dir, "liked_full.stamp").writeText(System.currentTimeMillis().toString()) } } }
 
+    private fun safeKey(id: String): String = id.replace(':', '_')
+
     /** An album page opened before, one file per album: it opens whole at once, the network refreshing it behind. */
-    fun albumPage(id: String) = Entry("album_page_$id", com.music.spotui.data.entity.ContextPageModel.serializer())
+    fun albumPage(id: String) = Entry("album_page_${safeKey(id)}", com.music.spotui.data.entity.ContextPageModel.serializer())
 
     /** Keeps the [keep] most recent album pages on storage and deletes the others. */
     fun pruneAlbumPages(keep: Int) {
@@ -54,18 +56,18 @@ object ScreenCache {
     }
 
     /** A playlist page fetched ahead (see PagePrefetch), one file per playlist. */
-    fun page(id: String) = Entry("page_$id", com.music.spotui.data.entity.ContextPageModel.serializer())
+    fun page(id: String) = Entry("page_${safeKey(id)}", com.music.spotui.data.entity.ContextPageModel.serializer())
 
     /**
      * The page of a list downloaded as a whole (see OfflineCollections): cover, details and songs
      * in order, so it opens offline. Never pruned; gone with the list or at logout.
      */
-    fun offlinePage(id: String) = Entry("offline_page_$id", com.music.spotui.data.entity.ContextPageModel.serializer())
+    fun offlinePage(id: String) = Entry("offline_page_${safeKey(id)}", com.music.spotui.data.entity.ContextPageModel.serializer())
 
-    fun dropOfflinePage(id: String) { io.launch { File(dir, "offline_page_$id.json").delete() } }
+    fun dropOfflinePage(id: String) { io.launch { File(dir, "offline_page_${safeKey(id)}.json").delete() } }
 
     /** When the page of [id] was last saved; null when there is none. */
-    fun pageSavedAt(id: String): Long? = File(dir, "page_$id.json").takeIf { it.exists() }?.lastModified()
+    fun pageSavedAt(id: String): Long? = File(dir, "page_${safeKey(id)}.json").takeIf { it.exists() }?.lastModified()
 
     /** Keeps the [keep] most recent pages on storage and deletes the others. */
     fun prunePages(keep: Int) {
@@ -95,6 +97,18 @@ object ScreenCache {
                     } catch (t: Throwable) { f.failWrite(out); throw t }
                 }.onFailure { Log.w(TAG, "could not save $name: ${it.javaClass.simpleName}") }
             }
+        }
+        fun drop() { io.launch { runCatching { file.delete() } } }
+    }
+
+    /** Clears account-specific feeds & playlists when switching music accounts (preserves downloaded offline pages). */
+    fun clearAccountFeeds() {
+        home.drop()
+        libraryRoot.drop()
+        liked.drop()
+        io.launch {
+            runCatching { File(dir, "liked_full.stamp").delete() }
+            dir.listFiles { f -> f.name.startsWith("page_") && f.name.endsWith(".json") }?.forEach { it.delete() }
         }
     }
 

@@ -28,7 +28,20 @@ object SongQueue {
         val id = song.spotifyTrackId
         if (id.isNotBlank()) { queue(appContext, id, next); return }
         if (!song.url.startsWith(CatalogRuntime.PLAY_PREFIX)) return
+        if (com.music.spotui.di.LocalPlayer.active.value && com.music.spotui.extensions.Extensions.hasAudioSource()) {
+            val localTrack = com.music.spotui.extensions.ExtensionAudio.queueTrack(song)
+            if (localTrack != null) {
+                com.music.spotui.di.LocalPlayer.enqueue(localTrack, next)
+                val said = if (next) R.string.context_menu_play_next else R.string.snackbar_added_to_queue
+                Toast.makeText(appContext, said, Toast.LENGTH_SHORT).show()
+                return
+            }
+        }
         val uri = song.url.removePrefix(CatalogRuntime.PLAY_PREFIX)
+        if (!SongPlayer.accountPlays) {
+            Toast.makeText(appContext, R.string.why_source_none_chosen, Toast.LENGTH_SHORT).show()
+            return
+        }
         app.myspoti.host.android.MyspotiRuntime.scope.launch {
             val m = try { CatalogRuntime.spotifyMatchFor(uri) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 SpotifyMatch.Unavailable(e.message ?: e.javaClass.simpleName)

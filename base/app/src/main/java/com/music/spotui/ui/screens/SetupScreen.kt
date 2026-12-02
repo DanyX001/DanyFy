@@ -255,7 +255,10 @@ private fun AccountStep(onNext: () -> Unit, beforeSignIn: Boolean = false) {
                 app.myspoti.api.account.AccountProviders.SPOTIFY ->
                     stringResource(if (beforeSignIn) R.string.setup_account_spotify_next else R.string.setup_account_spotify_detail)
                 app.myspoti.api.account.AccountProviders.YTMUSIC ->
-                    if (ytm.signedIn) stringResource(R.string.settings_ytm_signed_in) else stringResource(R.string.setup_account_ytm_detail)
+                    com.music.spotui.ui.components.ytmStatusText(
+                        includeSyncNote = false,
+                        signedOutText = stringResource(R.string.setup_account_ytm_detail),
+                    )
                 else -> stringResource(R.string.setup_account_none_detail)
             }
             Column(

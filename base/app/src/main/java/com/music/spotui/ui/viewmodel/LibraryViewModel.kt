@@ -57,6 +57,22 @@ class LibraryViewModel constructor(
         // A delete, rename or new playlist is shown at once, and taken back if Spotify refuses.
         viewModelScope.launch { LibraryEdits.version.drop(1).collect { show() } }
         viewModelScope.launch { LibraryEdits.reloads.collect { load() } }
+        viewModelScope.launch {
+            LibraryEdits.resets.collect {
+                server = null
+                _entries.value = Response.Loading()
+                load()
+            }
+        }
+        viewModelScope.launch {
+            com.music.spotui.data.preferences.AccountProviderPref.changes.collect {
+                server = null
+                _followedArtists.value = emptyList()
+                _entries.value = Response.Loading()
+                load()
+                loadFollowedArtists()
+            }
+        }
         val cachedArtists = getCachedFollowedArtists(context)
         if (cachedArtists.isNotEmpty()) _followedArtists.value = cachedArtists
 

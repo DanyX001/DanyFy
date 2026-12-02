@@ -275,7 +275,11 @@ class ContextViewModel(
             // Fetched ahead (PagePrefetch) or opened before, on storage: shown whole at once.
             var fromDisk = false
             // A list downloaded as a whole opens offline: its kept page, the network refreshing it behind.
-            val offlineUri = when (type) { "album", "playlist" -> "spotify:$type:$id"; "liked" -> "spotify:collection:tracks"; else -> null }
+            val offlineUri = when (type) {
+                "album", "playlist" -> if (':' in id) id else "spotify:$type:$id"
+                "liked" -> if (com.music.spotui.di.YtmRuntime.chosen) "ytmusic:collection:tracks" else "spotify:collection:tracks"
+                else -> null
+            }
             if (_page.value !is Response.Success && offlineUri != null)
                 com.music.spotui.data.offline.OfflineCollections.offlinePage(offlineUri)?.let { fromDisk = true; _page.value = Response.Success(it) }
             if (_page.value !is Response.Success && type == "playlist")
@@ -551,9 +555,10 @@ class ContextViewModel(
         }
         // An extension that gives songs' audio (audio-source): the list plays in the local
         // player from there, like downloads; it has nothing for the picked song, Spotify plays.
-        if (!limited && !keepRemote && com.music.spotui.extensions.Extensions.hasAudioSource()) {
+        val trackKey = com.music.spotui.extensions.AudioRoute.trackKey(song)
+        if (!limited && !keepRemote && trackKey.isNotBlank() && com.music.spotui.extensions.Extensions.hasAudioSource()) {
             val shuffle = state.shuffle.value
-            SongPlayer.playThroughExtensions(song.spotifyTrackId, song, p.name, { playOnSpotify(p, song, sort) }) { isLatest, _ ->
+            SongPlayer.playThroughExtensions(trackKey, song, p.name, { playOnSpotify(p, song, sort) }) { isLatest, _ ->
                 com.music.spotui.extensions.ExtensionAudio.playList(sort.apply(p.tracks), song, p.name, shuffle, p.uri, isLatest).also { played ->
                     // The list finished loading while the extension was asked for the picked song.
                     val whole = (_page.value as? Response.Success)?.data?.takeIf { it.uri == p.uri && it.complete && !p.complete }
@@ -1653,6 +1658,7 @@ object SmartShuffle {
         val flow = when {
             contextUri.contains(":collection") -> api.getLikedPage()
             contextUri.startsWith("spotify:playlist:") -> api.getPlaylistPage(contextUri.substringAfterLast(':'))
+            contextUri.startsWith("ytmusic:playlist:") -> api.getPlaylistPage(contextUri)
             else -> return false
         }
         // Reported (#207): only the first 100 songs of a longer playlist were mixed. Every page now.

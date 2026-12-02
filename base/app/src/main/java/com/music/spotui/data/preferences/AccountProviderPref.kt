@@ -18,6 +18,9 @@ object AccountProviderPref {
     var id by androidx.compose.runtime.mutableStateOf(initial(com.music.spotui.di.Graph.app))
         private set
 
+    /** Bumped each time [id] changes so active ViewModels reset cached account data immediately. */
+    val changes = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
+
     private fun initial(c: Context): String =
         AccountProviders.normalized(prefs(c).getString(KEY, null))
 
@@ -26,7 +29,10 @@ object AccountProviderPref {
         if (v == id) return
         id = v
         prefs(c).edit().putString(KEY, v).apply()
+        com.music.spotui.data.api.Api.clearAccountCaches(c)
         com.music.spotui.di.AccountSync.providerChanged()
         com.music.spotui.di.YtmRuntime.startIfChosen()
+        com.music.spotui.data.api.LibraryEdits.reloadNow()
+        changes.tryEmit(v)
     }
 }

@@ -430,9 +430,10 @@ internal fun CreditsSheet(song: SongsModel, onDismiss: () -> Unit) {
                 }
             }
             // What extensions add about the song (trackinfo.provide), under Spotify's credits.
-            if (song.spotifyTrackId.isNotBlank()) {
-                val info = androidx.compose.runtime.remember(song.spotifyTrackId) {
-                    com.music.spotui.extensions.Extensions.trackInfo(song.spotifyTrackId, song.title, song.singer, song.album, song.durationMs.toLong(), song.coverUri)
+            val trackKey = com.music.spotui.extensions.AudioRoute.trackKey(song)
+            if (trackKey.isNotBlank()) {
+                val info = androidx.compose.runtime.remember(trackKey) {
+                    com.music.spotui.extensions.Extensions.trackInfo(trackKey, song.title, song.singer, song.album, song.durationMs.toLong(), song.coverUri)
                 }
                 com.music.spotui.extensions.ExtensionBlocks(
                     app.myspoti.extensions.Hook.TRACK_INFO, app.myspoti.extensions.Surface.TRACK_INFO, info.toJson(),

@@ -1308,8 +1308,7 @@ private fun AccountsPage(back: () -> Unit) {
                 var signingIn by remember { mutableStateOf(false) }
                 ImmersiveGroupRow(
                     title = stringResource(if (ytm.signedIn) R.string.settings_ytm_sign_out else R.string.settings_ytm_account_title),
-                    detail = stringResource(if (ytm.signedIn) R.string.settings_ytm_signed_in else R.string.settings_ytm_signed_out) + "\n" +
-                        stringResource(R.string.settings_ytm_sync_note),
+                    detail = com.music.spotui.ui.components.ytmStatusText(includeSyncNote = true),
                     destructive = ytm.signedIn,
                     chevron = !ytm.signedIn,
                     onClick = { if (ytm.signedIn) ytm.signOut() else signingIn = true },

@@ -47,6 +47,25 @@ fun accountProviderLabel(id: String): String = when (id) {
     else -> stringResource(R.string.settings_account_provider_none)
 }
 
+/** Honest status detail for the active YouTube Music session, probing regional access when signed in. */
+@Composable
+fun ytmStatusText(includeSyncNote: Boolean = true, signedOutText: String? = null): String {
+    val ytm = YtmRuntime
+    androidx.compose.runtime.LaunchedEffect(ytm.signedIn) {
+        if (ytm.signedIn) ytm.checkAvailability(force = ytm.availability != app.myspoti.ytmusic.YtmAvailability.AVAILABLE)
+    }
+    val status = when {
+        !ytm.signedIn -> signedOutText ?: stringResource(R.string.settings_ytm_signed_out)
+        ytm.availability == app.myspoti.ytmusic.YtmAvailability.UNAVAILABLE_IN_REGION ->
+            stringResource(R.string.settings_ytm_signed_in_unavailable)
+        ytm.availability == app.myspoti.ytmusic.YtmAvailability.ERROR ->
+            stringResource(R.string.settings_ytm_signed_in_error)
+        ytm.checkingAvailability -> stringResource(R.string.settings_ytm_checking)
+        else -> stringResource(R.string.settings_ytm_signed_in)
+    }
+    return if (includeSyncNote) "$status\n${stringResource(R.string.settings_ytm_sync_note)}" else status
+}
+
 /**
  * YouTube Music's own sign-in (Google's web sign-in for YouTube), full screen, for the user to sign in
  * themself. It closes once the flow is back on YouTube Music; the session is then the page's.

@@ -46,11 +46,14 @@ class YtmPage(
     /** The page says the account is signed in (its own configuration), null before the page is up. */
     val signedIn: Boolean? get() = bridge.info.value?.let { (it["signedIn"] as? JsonPrimitive)?.booleanOrNull }
 
+    /** False only when the loaded page itself reported regional/service unavailability. */
+    val available: Boolean get() = bridge.info.value?.let { (it["available"] as? JsonPrimitive)?.booleanOrNull } != false
+
     /** The web app's version and language as the page says them (for the API's requests). */
     fun pageInfo(key: String): String? = (bridge.info.value?.get(key) as? JsonPrimitive)?.contentOrNull
 
     init {
-        scope.launch { combine(bridge.ready, bridge.info) { r, _ -> r && signedIn == true }.collect { _ready.value = it } }
+        scope.launch { combine(bridge.ready, bridge.info) { r, _ -> r && signedIn == true && available }.collect { _ready.value = it } }
         scope.launch {
             bridge.events.collect { (type, value) ->
                 if (type != "state") return@collect

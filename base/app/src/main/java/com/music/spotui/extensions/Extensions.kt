@@ -1027,10 +1027,13 @@ object Extensions {
             Logbook.log("audio: audio sources not loaded yet, waited ${System.currentTimeMillis() - t0} ms${if (loaded) "" else " (still loading)"}")
         }
         // The same song as a download asks with: its ISRC, which an extension matches recordings by.
-        val withIsrc = withIsrc(track)
-        // Without it the sources would say "not found" (they match by it): not a miss of the song,
-        // nothing recorded, the caller falls back for now and the song is asked again later.
-        if (withIsrc.isrc.isNullOrBlank() && !app.myspoti.host.android.MyspotiRuntime.api.ready.value) {
+        val isSpotifyTrack = track.uri.startsWith("spotify:track:")
+        val spotifyChosen = com.music.spotui.data.preferences.AccountProviderPref.id == app.myspoti.api.account.AccountProviders.SPOTIFY
+        val withIsrc = if (isSpotifyTrack && (spotifyChosen || app.myspoti.host.android.MyspotiRuntime.api.ready.value)) withIsrc(track) else track
+        // Without ISRC when Spotify IS the active player and not ready yet, the sources would say
+        // "not found": defer so the caller falls back until Spotify is ready. Non-Spotify accounts
+        // (e.g. YouTube Music) and catalog tracks match by title/artist/duration without waiting on Spotify.
+        if (isSpotifyTrack && spotifyChosen && withIsrc.isrc.isNullOrBlank() && !app.myspoti.host.android.MyspotiRuntime.api.ready.value) {
             attempts.update(attempt) { it.copy(fallback = "Spotify: no ISRC yet (Spotify not ready)") }
             return null
         }
@@ -1123,7 +1126,7 @@ object Extensions {
 
     /** [track] with its ISRC from Spotify's catalogue when it lacks one (kept; at most 3 s to ask). */
     private suspend fun withIsrc(track: TrackInfo): TrackInfo {
-        if (!track.isrc.isNullOrBlank() || track.id.isBlank()) return track
+        if (!track.isrc.isNullOrBlank() || track.id.isBlank() || !track.uri.startsWith("spotify:track:")) return track
         // Kept on disk: right after a relaunch Spotify's page is not ready for a second or two, the
         // ISRC lookup failed, and an extension that matches by ISRC (the Tidal pool) said "not found"
         // at once: the resume went to Spotify (reported, again and again). A song never seen waits

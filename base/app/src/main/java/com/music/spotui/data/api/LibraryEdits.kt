@@ -87,6 +87,14 @@ object LibraryEdits {
     private val _reloads = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val reloads: SharedFlow<Unit> = _reloads
 
+    private val _resets = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    /** Drops cached server entries in LibraryViewModels and reloads from scratch (e.g. sign-out / account switch). */
+    val resets: SharedFlow<Unit> = _resets
+
+    fun resetAndReload() {
+        _resets.tryEmit(Unit)
+    }
+
     fun applyTo(level: String?, list: List<LibraryEntry>): List<LibraryEntry> {
         val now = System.currentTimeMillis()
         if (pending.removeAll { it.until < now }) version.value++
@@ -120,6 +128,9 @@ object LibraryEdits {
     /** The Library still lists a playlist Spotify says is not in it: a list older than the answer. */
     internal fun listedButNotSaved(uri: String, saved: Set<String>, listed: List<com.music.spotui.data.entity.LibraryEntry>): Boolean =
         uri !in saved && listed.any { it.uri == uri }
+
+    /** Immediately asks Library screens to reload from the active account provider. */
+    fun reloadNow() { _reloads.tryEmit(Unit) }
 
     /** A change written elsewhere (a Blend joined): the library is read again a few times, the first read can still be the old one. */
     fun reloadSoon() {

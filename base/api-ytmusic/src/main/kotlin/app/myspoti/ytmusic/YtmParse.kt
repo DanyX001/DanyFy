@@ -279,6 +279,21 @@ object YtmParse {
         )
     }
 
+    /** A playlist page header parsed from `browse("VL...")`, falling back gracefully if absent. */
+    fun playlist(uri: String, answer: JsonElement, fallbackName: String = "Playlist"): Playlist {
+        val h = header(answer)
+        val owner = h?.artists?.joinToString(", ") { it.name }?.takeIf { it.isNotBlank() }
+        return Playlist(
+            uri = uri,
+            name = h?.title?.takeIf { it.isNotBlank() } ?: fallbackName,
+            description = h?.description,
+            owner = owner,
+            images = h?.images.orEmpty(),
+            trackCount = rows(answer).count { it is Item.Song },
+            ownerUri = h?.artists?.firstOrNull()?.uri,
+        )
+    }
+
     /** A song's own row in its watch-next list (`playlistPanelVideoRenderer`), or null. */
     fun watchNextTrack(videoId: String, answer: JsonElement): Track? {
         val r = deep(answer, "playlistPanelVideoRenderer").firstOrNull { it.s("videoId") == videoId } ?: return null

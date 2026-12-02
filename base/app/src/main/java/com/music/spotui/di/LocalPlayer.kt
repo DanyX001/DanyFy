@@ -2093,6 +2093,7 @@ object LocalPlayer {
     private fun continueIfLast(p: ExoPlayer) {
         if (p.mediaItemCount == 0 || p.currentMediaItemIndex != p.mediaItemCount - 1) return
         val id = spotifyId(current())
+        if (':' in id || !SongPlayer.accountPlays) return
         if (id == radioOf || !com.music.spotui.extensions.AudioRoute.continues(continues, id,
                 repeatAll = repeat == LocalRepeat.ALL, autoplay = com.music.spotui.data.preferences.AutoplayPref.on)) return
         forgetRadio(); radioOf = id

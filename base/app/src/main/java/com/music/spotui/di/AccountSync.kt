@@ -154,14 +154,31 @@ object AccountSync {
         listen.attach()
     }
 
-    /** [t] as the sync sees it: its Spotify id (an extension's stream keeps the track's, a download its own), title, length. */
-    fun trackOf(t: LocalTrack): SyncTrack = SyncTrack(
-        ids = LocalPlayer.spotifyIdOf(t).takeIf { it.isNotBlank() }?.let { mapOf(SpotifySyncRules.PROVIDER to it) }.orEmpty(),
-        title = t.title, artists = listOf(t.artist).filter { it.isNotBlank() }, durationMs = t.durationMs,
-    ).also { if (it.ids[provider].isNullOrBlank() && t.uri.scheme == ExtensionAudio.SCHEME) noteLive(it) }
+    /** [t] as the sync sees it: its provider id (Spotify or YouTube Music), title, length. */
+    fun trackOf(t: LocalTrack): SyncTrack {
+        val key = LocalPlayer.spotifyIdOf(t)
+        val ids = when {
+            key.startsWith(app.myspoti.ytmusic.Ytm.PROVIDER + ":") -> {
+                val vid = key.substringAfterLast(':')
+                if (app.myspoti.ytmusic.Ytm.isVideoId(vid)) mapOf(app.myspoti.ytmusic.Ytm.PROVIDER to vid) else emptyMap()
+            }
+            key.isNotBlank() && ':' !in key -> mapOf(SpotifySyncRules.PROVIDER to key)
+            else -> emptyMap()
+        }
+        return SyncTrack(
+            ids = ids,
+            title = t.title, artists = listOf(t.artist).filter { it.isNotBlank() }, durationMs = t.durationMs,
+        ).also { if (it.ids[provider].isNullOrBlank() && t.uri.scheme == ExtensionAudio.SCHEME) noteLive(it) }
+    }
 
-    private fun idTrack(spotifyId: String): SyncTrack? =
-        spotifyId.takeIf { it.isNotBlank() }?.let { SyncTrack(ids = mapOf(SpotifySyncRules.PROVIDER to it)) }
+    private fun idTrack(trackKey: String): SyncTrack? = when {
+        trackKey.startsWith(app.myspoti.ytmusic.Ytm.PROVIDER + ":") -> {
+            val vid = trackKey.substringAfterLast(':')
+            if (app.myspoti.ytmusic.Ytm.isVideoId(vid)) SyncTrack(ids = mapOf(app.myspoti.ytmusic.Ytm.PROVIDER to vid)) else null
+        }
+        trackKey.isNotBlank() && ':' !in trackKey -> SyncTrack(ids = mapOf(SpotifySyncRules.PROVIDER to trackKey))
+        else -> null
+    }
 
     /** The local player on [t], whose state is [playing] (play when ready), [positionMs], [durationMs]; the rest read now. */
     fun localNow(t: LocalTrack, playing: Boolean, positionMs: Long, durationMs: Long): LocalNow {

@@ -85,4 +85,18 @@ class YtmPageScriptTest {
         assertTrue("tiny-tiny vidBBBBBBB2" in strings("quality"), out)
         assertTrue("playing capture" in strings("listened") && "pause capture" in strings("listened"))
     }
+
+    @Test fun `an unsupported-country promo page reports available=false`() {
+        val bin = node()
+        assumeTrue(bin != null, "Node is not installed")
+        val harness = resourceFile("/node/ytm-page-harness.js")
+        val script = resourceFile("/ytmusic/ytm-page.js")
+        val p = ProcessBuilder(bin, harness.path, script.path, "unavailable").redirectErrorStream(true).start()
+        assertTrue(p.waitFor(30, TimeUnit.SECONDS))
+        val out = p.inputStream.bufferedReader().readText()
+        assertEquals(0, p.exitValue(), out)
+        val ready = Json.parseToJsonElement(out.trim().lines().last()).jsonObject["posted"]!!.jsonArray.first().jsonObject
+        assertEquals("ready", ready["type"]!!.jsonPrimitive.content)
+        assertEquals("false", ready["available"]!!.jsonPrimitive.content)
+    }
 }
