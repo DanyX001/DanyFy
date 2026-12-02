@@ -3376,6 +3376,62 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativePillSt
     if keep_going { JNI_TRUE } else { JNI_FALSE }
 }
 
+/// Clamped-dt 240Hz semi-implicit Euler damped spring step (`dt <= 25ms`) for frame-resilient UI navigation slides.
+#[inline(always)]
+pub fn step_clamped_spring(
+    pos: f64,
+    vel: f64,
+    target: f64,
+    dt: f64,
+    stiffness: f64,
+    damping: f64,
+    pos_eps: f64,
+    vel_eps: f64,
+) -> (f64, f64, bool) {
+    let clamped_dt = dt.clamp(0.0, 0.025);
+    let mut px = pos;
+    let mut pv = vel;
+    let mut rem = clamped_dt;
+    while rem > 0.0 {
+        let step = if rem > 1.0 / 240.0 { 1.0 / 240.0 } else { rem };
+        let accel = -stiffness * (px - target) - damping * pv;
+        pv += accel * step;
+        px += pv * step;
+        rem -= step;
+    }
+    let settled = (px - target).abs() <= pos_eps && pv.abs() <= vel_eps;
+    if settled {
+        (target, 0.0, false)
+    } else {
+        (px, pv, true)
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeStepSpring(
+    env: JNIEnv,
+    _class: jclass,
+    pos: jdouble,
+    vel: jdouble,
+    target: jdouble,
+    dt: jdouble,
+    stiffness: jdouble,
+    damping: jdouble,
+    pos_eps: jdouble,
+    vel_eps: jdouble,
+    out_arr: jfloatArray,
+) -> jboolean {
+    if out_arr.is_null() {
+        return JNI_FALSE;
+    }
+    let (px, pv, active) = step_clamped_spring(pos, vel, target, dt, stiffness, damping, pos_eps, vel_eps);
+    let out = [px as f32, pv as f32, if active { 0.0 } else { 1.0 }];
+    if jni_get_array_length(env, out_arr) >= 3 {
+        jni_set_float_array_region(env, out_arr, 0, 3, out.as_ptr());
+    }
+    if active { JNI_TRUE } else { JNI_FALSE }
+}
+
 #[cfg(test)]
 mod visual_and_dsp_tests {
     use super::*;
@@ -3475,5 +3531,12 @@ mod visual_and_dsp_tests {
         assert!(!active, "pill should settle cleanly within 2s: pos={}", out[0]);
         assert!((out[0] - 2.0).abs() < 0.01);
         assert_eq!(out[8], 1.0);
+    }
+
+    #[test]
+    fn clamped_ui_spring_steps_smoothly_despite_frame_stall() {
+        let (p, _v, active) = step_clamped_spring(1.0, 0.0, 0.0, 0.300, 560.0, 44.0, 0.002, 0.01);
+        assert!(active);
+        assert!(p > 0.80, "clamped spring must still visibly slide after a 300ms stall: p={p}");
     }
 }

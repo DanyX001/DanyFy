@@ -461,7 +461,7 @@ private fun NavGraphBuilder.page(
     }
     val alpha: () -> Float = remember(fade, isPopOutgoing, isPopIncoming) {
         {
-            if (isPopOutgoing() || isPopIncoming()) 1f else (fade?.value ?: 1f)
+            if (IFade.slidePop || isPopOutgoing() || isPopIncoming()) 1f else (fade?.value ?: 1f)
         }
     }
     val zIndex: () -> Float = remember(scope, isPopOutgoing, isPopIncoming) {

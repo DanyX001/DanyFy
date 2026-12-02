@@ -137,4 +137,16 @@ object DanyFyRustAudio {
         now: Double,
         out: FloatArray,
     ): Boolean
+
+    @JvmStatic external fun nativeStepSpring(
+        pos: Double,
+        vel: Double,
+        target: Double,
+        dt: Double,
+        stiffness: Double,
+        damping: Double,
+        posEps: Double,
+        velEps: Double,
+        out: FloatArray,
+    ): Boolean
 }

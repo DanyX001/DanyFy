@@ -28,17 +28,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.lang.ref.WeakReference
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.coroutineContext
 
 /**
  * Downloads a release's APK and installs it over this app with Android's package
@@ -55,7 +59,17 @@ object AppUpdater {
     sealed interface State {
         data object Idle : State
         /** [progress] 0..1, or -1 while the size is unknown. */
-        data class Downloading(val progress: Float) : State
+        data class Downloading(
+            val progress: Float,
+            val downloadedBytes: Long = 0L,
+            val totalBytes: Long = -1L,
+        ) : State
+        /** Download paused by the user; partial bytes remain on disk for instant resume. */
+        data class Paused(
+            val progress: Float,
+            val downloadedBytes: Long = 0L,
+            val totalBytes: Long = -1L,
+        ) : State
         /** Handed to the system installer, waiting for its confirmation prompt. */
         data object Installing : State
         /**
@@ -92,9 +106,11 @@ object AppUpdater {
     private const val RELAUNCH_FALLBACK_DELAY_MS = 1200L
 
     private const val CHANNEL_ID = "app_updates"
-    private const val NOTIFY_ID_READY = 1002
-    private const val NOTIFY_ID_RESTARTED = 1003
-    private const val REQ_READY_RESUME = 1002
+    private const val CHANNEL_ID_PROGRESS = "app_updates_progress"
+    internal const val NOTIFY_ID_PROGRESS = 1001
+    internal const val NOTIFY_ID_READY = 1002
+    internal const val NOTIFY_ID_RESTARTED = 1003
+    private const val REQ_PROGRESS_OPEN = 1001
     private const val REQ_RELAUNCH = 1003
 
     /** No release of this app comes near it; a bigger answer is not an APK of ours. */
@@ -103,6 +119,14 @@ object AppUpdater {
     private val updaterScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val updateLock = Any()
     private var activeJob: Job? = null
+    @Volatile
+    private var activeCall: Call? = null
+    private val pauseRequested = AtomicBoolean(false)
+
+    @Volatile
+    internal var httpClientOverride: OkHttpClient? = null
+
+    private class PauseException : CancellationException("paused")
 
     @Volatile
     private var attachedApp = false
@@ -163,7 +187,10 @@ object AppUpdater {
         hostRef = WeakReference(activity)
         hostResumed = true
         resumedSinceBoot.set(true)
-        NotificationManagerCompat.from(activity).cancel(NOTIFY_ID_RESTARTED)
+        cancelReadyAndRestartedNotifications(activity)
+        if (_state.value !is State.Downloading && _state.value !is State.Paused) {
+            runCatching { NotificationManagerCompat.from(activity).cancel(NOTIFY_ID_PROGRESS) }
+        }
         if (relaunchDispatched.get() && _state.value == State.Idle) {
             clearPendingRelaunch(activity)
         }
@@ -174,7 +201,10 @@ object AppUpdater {
     }
 
     /** Android lets this app install packages (the "Install unknown apps" switch). */
-    fun canInstall(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
+    fun canInstall(context: Context): Boolean = canInstallOverride ?: context.packageManager.canRequestPackageInstalls()
+
+    @Volatile
+    internal var canInstallOverride: Boolean? = null
 
     /** The system page with DanyFy's "Install unknown apps" switch. */
     fun openInstallSettings(context: Context) {
@@ -188,12 +218,44 @@ object AppUpdater {
     fun startUpdate(context: Context, release: UpdateChecker.Release) {
         val app = context.applicationContext
         synchronized(updateLock) {
+            pauseRequested.set(false)
             if (activeJob?.isActive == true) return
             currentRelease = release
             activeJob = updaterScope.launch {
                 update(app, release)
             }
         }
+    }
+
+    /** Pauses the active download while preserving partial bytes on disk for fast HTTP Range resumption. */
+    @JvmOverloads
+    fun pauseUpdate(context: Context? = null) {
+        val current = _state.value
+        val snap = when (current) {
+            is State.Downloading -> State.Paused(current.progress, current.downloadedBytes, current.totalBytes)
+            is State.Paused -> return
+            else -> return
+        }
+        val callToCancel: Call?
+        val jobToCancel: Job?
+        synchronized(updateLock) {
+            pauseRequested.set(true)
+            callToCancel = activeCall
+            activeCall = null
+            jobToCancel = activeJob
+            activeJob = null
+        }
+        callToCancel?.cancel()
+        jobToCancel?.cancel()
+        _state.value = snap
+        val app = (context?.applicationContext ?: hostRef?.get()?.applicationContext) ?: return
+        val version = currentRelease?.version.orEmpty()
+        postDownloadNotification(app, version, snap.progress, snap.downloadedBytes, snap.totalBytes, paused = true)
+    }
+
+    /** Resumes a paused update download cleanly from where it stopped. */
+    fun resumeUpdate(context: Context, release: UpdateChecker.Release) {
+        startUpdate(context, release)
     }
 
     /** Downloads [release]'s APK (reusing a valid cached copy if already present), then starts the install. */
@@ -207,13 +269,35 @@ object AppUpdater {
         val apk = apkFile(app, release.version)
         try {
             if (!isValidApk(apk)) {
-                _state.value = State.Downloading(-1f)
-                download(release, apk)
+                val part = partFile(apk)
+                val existing = if (part.isFile) part.length().coerceAtLeast(0L) else 0L
+                val prevTotal = when (val cur = _state.value) {
+                    is State.Paused -> cur.totalBytes
+                    is State.Downloading -> cur.totalBytes
+                    else -> -1L
+                }
+                val initialFrac = if (prevTotal > 0L && existing > 0L) {
+                    (existing.toFloat() / prevTotal.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    -1f
+                }
+                _state.value = State.Downloading(initialFrac, existing, prevTotal)
+                download(app, release, apk)
             }
+            // Remove any download / stale ready notification the instant the download finishes.
+            cancelDownloadAndReadyNotifications(app)
             install(app, release.version, apk)
+        } catch (_: PauseException) {
+            // Partial file and State.Paused are already preserved for resumption.
         } catch (ce: CancellationException) {
-            throw ce
+            if (pauseRequested.get()) {
+                // Keep State.Paused intact when paused concurrently during coroutine shutdown.
+            } else {
+                cancelDownloadAndReadyNotifications(app)
+                throw ce
+            }
         } catch (t: Throwable) {
+            cancelDownloadAndReadyNotifications(app)
             android.util.Log.w(TAG, "update failed", t)
             _state.value = State.Failed(t.message ?: t.javaClass.simpleName)
         }
@@ -227,14 +311,27 @@ object AppUpdater {
         launchReadyConfirm(host, ready, allowExpiredRetry = true)
     }
 
-    fun reset() {
+    @JvmOverloads
+    fun reset(context: Context? = null) {
+        val app = context?.applicationContext ?: hostRef?.get()?.applicationContext
+        val callToCancel: Call?
+        val jobToCancel: Job?
         synchronized(updateLock) {
-            activeJob?.cancel()
+            pauseRequested.set(false)
+            callToCancel = activeCall
+            activeCall = null
+            jobToCancel = activeJob
             activeJob = null
         }
+        callToCancel?.cancel()
+        jobToCancel?.cancel()
         committedSessionId = PackageInstaller.SessionInfo.INVALID_ID
         pendingSessionId = PackageInstaller.SessionInfo.INVALID_ID
         currentRelease = null
+        app?.let {
+            cancelDownloadAndReadyNotifications(it)
+            clearCachedUpdates(it)
+        }
         _state.value = State.Idle
     }
 
@@ -284,6 +381,8 @@ object AppUpdater {
         return File(updatesDir(context), "danyfy-$safeVersion.apk")
     }
 
+    private fun partFile(apkFile: File): File = File(apkFile.parentFile ?: apkFile.canonicalFile.parentFile ?: File("."), "${apkFile.name}.part")
+
     private fun isValidApk(file: File): Boolean {
         if (!file.isFile || file.length() <= 4L) return false
         return runCatching {
@@ -299,49 +398,120 @@ object AppUpdater {
         runCatching { updatesDir(context).deleteRecursively() }
     }
 
-    private suspend fun download(release: UpdateChecker.Release, file: File): Unit = withContext(Dispatchers.IO) {
+    private fun parseContentRangeTotal(header: String?): Long {
+        val slash = header?.lastIndexOf('/') ?: return -1L
+        if (slash < 0) return -1L
+        val totalPart = header.substring(slash + 1).trim()
+        return if (totalPart == "*") -1L else totalPart.toLongOrNull() ?: -1L
+    }
+
+    private suspend fun download(app: Context, release: UpdateChecker.Release, file: File): Unit = withContext(Dispatchers.IO) {
         val dir = (file.parentFile ?: file.canonicalFile.parentFile ?: File(".")).apply { mkdirs() }
-        dir.listFiles()?.forEach { child ->
-            if (child.name != file.name) child.delete()
-        }
         val part = File(dir, "${file.name}.part")
-        part.delete()
+        dir.listFiles()?.forEach { child ->
+            if (child.name != file.name && child.name != part.name) child.delete()
+        }
+        if (part.exists() && part.length() > MAX_APK_BYTES) {
+            part.delete()
+        }
+        var downloadComplete = false
+        val client = httpClientOverride ?: http
         try {
-            http.newCall(Request.Builder().url(release.apkUrl).build()).execute().use { r ->
-                if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
-                val total = r.body.contentLength()
-                if (total > MAX_APK_BYTES) throw IOException("the download is too big ($total bytes)")
-                var done = 0L
-                var shown = -1
-                r.body.byteStream().use { input ->
-                    part.outputStream().use { out ->
-                        val buf = ByteArray(64 * 1024)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            done += n
-                            if (done > MAX_APK_BYTES) throw IOException("the download is too big (over $MAX_APK_BYTES bytes)")
-                            if (total > 0) {
-                                val pct = (done * 100 / total).toInt()
-                                if (pct != shown) {
-                                    shown = pct
-                                    _state.value = State.Downloading(pct / 100f)
+            for (attempt in 0..1) {
+                if (pauseRequested.get()) throw PauseException()
+                val existing = if (attempt == 0 && part.isFile) part.length().coerceAtLeast(0L) else 0L
+                val reqBuilder = Request.Builder().url(release.apkUrl)
+                if (existing > 0L) {
+                    reqBuilder.header("Range", "bytes=$existing-")
+                }
+                val call = client.newCall(reqBuilder.build())
+                synchronized(updateLock) {
+                    if (pauseRequested.get()) throw PauseException()
+                    activeCall = call
+                }
+                try {
+                    call.execute().use { r ->
+                        if (r.code == 416 && existing > 0L && attempt == 0) {
+                            runCatching { part.delete() }
+                            return@use
+                        }
+                        if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+                        val append = r.code == 206 && existing > 0L
+                        val bodyLen = r.body.contentLength()
+                        val total = if (append) {
+                            val rangeTotal = parseContentRangeTotal(r.header("Content-Range"))
+                            when {
+                                rangeTotal > 0L -> rangeTotal
+                                bodyLen > 0L -> existing + bodyLen
+                                else -> -1L
+                            }
+                        } else {
+                            bodyLen
+                        }
+                        if (total > MAX_APK_BYTES) throw IOException("the download is too big ($total bytes)")
+                        var done = if (append) existing else 0L
+                        var shownPct = if (total > 0L) (done * 100L / total).toInt().coerceIn(0, 100) else -1
+                        var lastEmitBytes = done
+                        var lastNotifyMs = System.currentTimeMillis()
+                        val initialFrac = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else -1f
+                        _state.value = State.Downloading(initialFrac, done, total)
+                        postDownloadNotification(app, release.version, initialFrac, done, total, paused = false)
+
+                        r.body.byteStream().use { input ->
+                            FileOutputStream(part, append).use { out ->
+                                val buf = ByteArray(64 * 1024)
+                                while (true) {
+                                    if (pauseRequested.get()) {
+                                        out.flush()
+                                        throw PauseException()
+                                    }
+                                    coroutineContext.ensureActive()
+                                    val n = input.read(buf)
+                                    if (n < 0) break
+                                    out.write(buf, 0, n)
+                                    done += n
+                                    if (done > MAX_APK_BYTES) throw IOException("the download is too big (over $MAX_APK_BYTES bytes)")
+                                    val nowMs = System.currentTimeMillis()
+                                    val pct = if (total > 0L) (done * 100L / total).toInt().coerceIn(0, 100) else -1
+                                    if (pct != shownPct || done - lastEmitBytes >= 32L * 1024L || (nowMs - lastNotifyMs) >= 400L) {
+                                        shownPct = pct
+                                        lastEmitBytes = done
+                                        val frac = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else -1f
+                                        _state.value = State.Downloading(frac, done, total)
+                                        if ((nowMs - lastNotifyMs) >= 400L || pct == 100) {
+                                            lastNotifyMs = nowMs
+                                            postDownloadNotification(app, release.version, frac, done, total, paused = false)
+                                        }
+                                    }
                                 }
+                                out.flush()
                             }
                         }
+                        if (pauseRequested.get()) throw PauseException()
+                        if (total > 0L && done != total) throw IOException("download cut at $done / $total bytes")
+                        if (!isValidApk(part)) throw IOException("downloaded update is not a valid APK")
+                        if (file.exists()) file.delete()
+                        if (!part.renameTo(file)) {
+                            part.copyTo(file, overwrite = true)
+                            part.delete()
+                        }
+                        downloadComplete = true
+                        return@withContext
+                    }
+                } catch (e: IOException) {
+                    if (pauseRequested.get()) throw PauseException()
+                    throw e
+                } finally {
+                    synchronized(updateLock) {
+                        if (activeCall === call) activeCall = null
                     }
                 }
-                if (total > 0 && done != total) throw IOException("download cut at $done / $total bytes")
-                if (!isValidApk(part)) throw IOException("downloaded update is not a valid APK")
-                if (file.exists()) file.delete()
-                if (!part.renameTo(file)) {
-                    part.copyTo(file, overwrite = true)
-                    part.delete()
-                }
             }
+            if (!downloadComplete) throw IOException("download failed after range retry")
         } finally {
-            if (part.exists()) runCatching { part.delete() }
+            if (!downloadComplete && !pauseRequested.get() && part.exists()) {
+                runCatching { part.delete() }
+            }
         }
     }
 
@@ -352,9 +522,14 @@ object AppUpdater {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
             setSize(apk.length())
-            // User action stays required (the default): without the
-            // UPDATE_PACKAGES_WITHOUT_USER_ACTION permission a NOT_REQUIRED flag
-            // would be ignored anyway; the confirmation is the user's last check.
+            // Request unattended replacement where OS + update ownership allow it (API 31+ / 34+);
+            // OEM security scanners and first-time or untrusted sideloads still prompt by OS design.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
+            if (Build.VERSION.SDK_INT >= 34) {
+                setRequestUpdateOwnership(true)
+            }
         }
         val id = installer.createSession(params)
         committedSessionId = id
@@ -424,7 +599,7 @@ object AppUpdater {
         currentVersion: String = BuildConfig.VERSION_NAME,
     ): Boolean {
         val app = context.applicationContext
-        NotificationManagerCompat.from(app).cancel(NOTIFY_ID_READY)
+        cancelDownloadAndReadyNotifications(app)
         committedSessionId = PackageInstaller.SessionInfo.INVALID_ID
         pendingSessionId = PackageInstaller.SessionInfo.INVALID_ID
         currentRelease = null
@@ -486,28 +661,61 @@ object AppUpdater {
         }
     }
 
-    private fun canPostNotifications(context: Context): Boolean {
+    private fun canPostNotifications(context: Context): Boolean = runCatching {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            return false
+            return@runCatching false
         }
-        return NotificationManagerCompat.from(context).areNotificationsEnabled()
-    }
+        NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }.getOrDefault(false)
 
     private fun ensureUpdateChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                context.getString(R.string.update_notify_channel),
-                NotificationManager.IMPORTANCE_HIGH,
-            ),
-        )
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    context.getString(R.string.update_notify_channel),
+                    NotificationManager.IMPORTANCE_HIGH,
+                ),
+            )
+        }
+        if (manager.getNotificationChannel(CHANNEL_ID_PROGRESS) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID_PROGRESS,
+                    context.getString(R.string.update_notify_channel),
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply { setShowBadge(false) },
+            )
+        }
     }
 
-    private fun postReadyToInstallNotification(context: Context, version: String) {
+    private fun cancelDownloadAndReadyNotifications(context: Context) {
+        runCatching {
+            val nm = NotificationManagerCompat.from(context)
+            nm.cancel(NOTIFY_ID_PROGRESS)
+            nm.cancel(NOTIFY_ID_READY)
+        }
+    }
+
+    private fun cancelReadyAndRestartedNotifications(context: Context) {
+        runCatching {
+            val nm = NotificationManagerCompat.from(context)
+            nm.cancel(NOTIFY_ID_READY)
+            nm.cancel(NOTIFY_ID_RESTARTED)
+        }
+    }
+
+    private fun postDownloadNotification(
+        context: Context,
+        version: String,
+        progress: Float,
+        downloadedBytes: Long,
+        totalBytes: Long,
+        paused: Boolean,
+    ) {
         if (!canPostNotifications(context)) return
         val resumeIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
             addFlags(
@@ -519,20 +727,42 @@ object AppUpdater {
         ensureUpdateChannel(context)
         val pi = PendingIntent.getActivity(
             context,
-            REQ_READY_RESUME,
+            REQ_PROGRESS_OPEN,
             resumeIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val displayVersion = version.ifBlank { "" }.trim()
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val pct = if (progress >= 0f) (progress * 100f).toInt().coerceIn(0, 100) else -1
+        val title = if (paused) {
+            context.getString(R.string.update_notify_paused_title, version.trim()).trim()
+        } else {
+            context.getString(R.string.update_notify_downloading_title, version.trim()).trim()
+        }
+        val body = if (paused) {
+            if (pct >= 0) context.getString(R.string.update_notify_paused_pct, pct)
+            else context.getString(R.string.update_notify_paused)
+        } else if (pct >= 0) {
+            context.getString(R.string.update_downloading_bg_pct, pct)
+        } else {
+            context.getString(R.string.update_downloading_bg_indeterminate)
+        }
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID_PROGRESS)
             .setSmallIcon(R.drawable.df_ic_notification)
-            .setContentTitle(context.getString(R.string.update_ready_notify_title, displayVersion).trim())
-            .setContentText(context.getString(R.string.update_ready_notify_body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setOngoing(!paused)
+            .setAutoCancel(false)
             .setContentIntent(pi)
-            .build()
-        NotificationManagerCompat.from(context).notify(NOTIFY_ID_READY, notification)
+        if (totalBytes > 0L && pct >= 0) {
+            builder.setProgress(100, pct, false)
+        } else if (!paused) {
+            builder.setProgress(0, 0, true)
+        } else if (downloadedBytes > 0L) {
+            builder.setProgress(0, 0, false)
+        }
+        runCatching { NotificationManagerCompat.from(context).notify(NOTIFY_ID_PROGRESS, builder.build()) }
     }
 
     private fun postRestartedNotification(context: Context, version: String) {
@@ -564,16 +794,18 @@ object AppUpdater {
     }
 
     internal fun resetForTesting(context: Context? = null) {
-        reset()
+        reset(context)
         hostRef = null
         hostResumed = false
         resumedSinceBoot.set(false)
         relaunchDispatched.set(false)
+        httpClientOverride = null
+        canInstallOverride = null
         context?.let {
             clearPendingRelaunch(it)
             clearCachedUpdates(it)
-            NotificationManagerCompat.from(it).cancel(NOTIFY_ID_READY)
-            NotificationManagerCompat.from(it).cancel(NOTIFY_ID_RESTARTED)
+            cancelDownloadAndReadyNotifications(it)
+            runCatching { NotificationManagerCompat.from(it).cancel(NOTIFY_ID_RESTARTED) }
         }
     }
 
@@ -591,25 +823,25 @@ object AppUpdater {
                         intent.getParcelableExtra(Intent.EXTRA_INTENT)
                     }
                     if (confirm == null) {
+                        cancelDownloadAndReadyNotifications(app)
                         _state.value = State.Failed("missing installer confirmation intent")
                         return
                     }
                     val version = currentRelease?.version
                         ?: updaterPrefs(app).getString(KEY_PENDING_VERSION, null).orEmpty()
+                    // Download is completely finished before install session fires; remove notifications.
+                    cancelDownloadAndReadyNotifications(app)
                     val foregroundHost = hostRef?.get()?.takeIf {
-                        hostResumed && !it.isFinishing && !it.isDestroyed && it.hasWindowFocus()
+                        hostResumed && !it.isFinishing && !it.isDestroyed
                     }
                     if (foregroundHost != null) {
-                        NotificationManagerCompat.from(app).cancel(NOTIFY_ID_READY)
                         markPendingRelaunch(app, version)
                         _state.value = State.ReadyToInstall(version, confirm, autoLaunched = true)
                         if (!startConfirmActivity(foregroundHost, confirm)) {
                             _state.value = State.ReadyToInstall(version, confirm, autoLaunched = false)
-                            postReadyToInstallNotification(app, version)
                         }
                     } else {
                         _state.value = State.ReadyToInstall(version, confirm, autoLaunched = false)
-                        postReadyToInstallNotification(app, version)
                     }
                 }
                 PackageInstaller.STATUS_SUCCESS -> {
@@ -618,14 +850,14 @@ object AppUpdater {
                 PackageInstaller.STATUS_FAILURE_ABORTED -> {
                     committedSessionId = PackageInstaller.SessionInfo.INVALID_ID
                     pendingSessionId = PackageInstaller.SessionInfo.INVALID_ID
-                    NotificationManagerCompat.from(app).cancel(NOTIFY_ID_READY)
+                    cancelDownloadAndReadyNotifications(app)
                     clearPendingRelaunch(app)
                     _state.value = State.Idle
                 }
                 PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> {
                     committedSessionId = PackageInstaller.SessionInfo.INVALID_ID
                     pendingSessionId = PackageInstaller.SessionInfo.INVALID_ID
-                    NotificationManagerCompat.from(app).cancel(NOTIFY_ID_READY)
+                    cancelDownloadAndReadyNotifications(app)
                     clearPendingRelaunch(app)
                     clearCachedUpdates(app)
                     _state.value = State.Failed(context.getString(R.string.sys_update_conflict), onlyByHand = true)
@@ -633,7 +865,7 @@ object AppUpdater {
                 else -> {
                     committedSessionId = PackageInstaller.SessionInfo.INVALID_ID
                     pendingSessionId = PackageInstaller.SessionInfo.INVALID_ID
-                    NotificationManagerCompat.from(app).cancel(NOTIFY_ID_READY)
+                    cancelDownloadAndReadyNotifications(app)
                     clearPendingRelaunch(app)
                     _state.value = State.Failed(
                         intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "install status $status",

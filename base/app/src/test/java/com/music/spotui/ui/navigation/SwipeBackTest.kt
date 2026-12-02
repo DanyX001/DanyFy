@@ -47,6 +47,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import com.music.spotui.data.preferences.Look
 import com.music.spotui.di.Graph
+import com.music.spotui.ui.immersive.components.immersiveClickable
 import com.music.spotui.ui.look.LocalLook
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -1208,5 +1209,44 @@ class SwipeBackTest {
             up()
         }
         rule.waitForIdle()
+    }
+
+    @Test
+    fun immersiveClickableReactsImmediatelyInsideScrollContainerWithout100msLag() {
+        var clicks = 0
+        rule.setContent {
+            Column(Modifier.width(360.dp).height(640.dp).verticalScroll(rememberScrollState())) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(80.dp)
+                        .testTag("immBtn")
+                        .immersiveClickable(pressedScale = 0.90f, onClick = { clicks++ }),
+                )
+            }
+        }
+        rule.waitForIdle()
+        val idleWidth = rule.onNodeWithTag("immBtn").fetchSemanticsNode().boundsInRoot.width
+
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.onNodeWithTag("immBtn").performTouchInput {
+                down(center)
+                advanceEventTime(5L)
+            }
+            repeat(4) { rule.mainClock.advanceTimeByFrame() }
+            val pressedWidth = rule.onNodeWithTag("immBtn").fetchSemanticsNode().boundsInRoot.width
+            assertTrue(
+                "expected immediate press scale down (< idle=$idleWidth) before 100ms tap timeout, got $pressedWidth",
+                pressedWidth < idleWidth * 0.985f,
+            )
+
+            rule.onNodeWithTag("immBtn").performTouchInput { up() }
+            repeat(10) { rule.mainClock.advanceTimeByFrame() }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        rule.waitForIdle()
+        assertEquals(1, clicks)
     }
 }

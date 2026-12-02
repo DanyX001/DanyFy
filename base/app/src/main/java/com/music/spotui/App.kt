@@ -3,7 +3,16 @@ package com.music.spotui
 import com.music.spotui.ui.theme.tone
 import com.music.spotui.ui.theme.AppText
 
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
 import com.music.spotui.ui.components.pressable
@@ -148,6 +157,8 @@ fun App() {
         com.music.spotui.ui.components.HiddenSongUndo()
         // A sponsor read skipped in a podcast (SponsorBlock), and its Undo.
         com.music.spotui.podcast.SponsorSkipUndo()
+        // Floating pill while an update downloads/pauses in the background and the popup is minimized.
+        UpdateMinimizedOverlay()
     }
     }
 }
@@ -179,6 +190,14 @@ private val updateCardOpen = mutableStateOf(false)
  * Settings, which is why it is not private to [UpdatePrompt].
  */
 internal val updateRelease = mutableStateOf<com.music.spotui.data.api.UpdateChecker.Release?>(null)
+
+/** True when the user minimized the update popup so it keeps downloading cleanly in the background. */
+internal val updateMinimized = mutableStateOf(false)
+
+internal fun showUpdateRelease(release: com.music.spotui.data.api.UpdateChecker.Release) {
+    updateRelease.value = release
+    updateMinimized.value = false
+}
 
 /**
  * The donation reminder (see SupportReminder): a card a few seconds after launch, only
@@ -306,12 +325,21 @@ private fun UpdatePrompt() {
     }
     val updater = com.music.spotui.data.api.AppUpdater
     val state by updater.state.collectAsState()
-    androidx.compose.runtime.LaunchedEffect(state) {
+    var minimized by updateMinimized
+    androidx.compose.runtime.LaunchedEffect(state, release) {
         if (release == null && state != com.music.spotui.data.api.AppUpdater.State.Idle) {
             release = updater.currentRelease ?: com.music.spotui.data.api.UpdateChecker.known(context)
         }
+        if (release == null || state == com.music.spotui.data.api.AppUpdater.State.Idle) {
+            minimized = false
+        }
+        if (state is com.music.spotui.data.api.AppUpdater.State.NeedsPermission ||
+            state is com.music.spotui.data.api.AppUpdater.State.Failed
+        ) {
+            minimized = false
+        }
     }
-    updateCardOpen.value = release != null
+    updateCardOpen.value = release != null && !minimized
     val r = release ?: return
     com.music.spotui.extensions.ProtectedSurfaceEffect(com.danyfy.extensions.ProtectedSurface.UPDATE)
     val start = { updater.startUpdate(context, r) }
@@ -326,37 +354,33 @@ private fun UpdatePrompt() {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val dismiss = { updater.reset(); com.music.spotui.data.api.UpdateChecker.dismiss(context, r); release = null }
-    val res = context.resources
-    val status = when (val s = state) {
-        is com.music.spotui.data.api.AppUpdater.State.Downloading ->
-            res.getString(com.danyfy.engine.R.string.update_downloading, (s.progress.coerceAtLeast(0f) * 100).toInt())
-        com.music.spotui.data.api.AppUpdater.State.Installing -> res.getString(com.danyfy.engine.R.string.update_installing)
-        is com.music.spotui.data.api.AppUpdater.State.ReadyToInstall -> res.getString(com.danyfy.engine.R.string.update_ready)
-        com.music.spotui.data.api.AppUpdater.State.NeedsPermission -> res.getString(com.danyfy.engine.R.string.update_needs_permission)
-        is com.music.spotui.data.api.AppUpdater.State.Failed ->
-            if (s.onlyByHand) s.message else res.getString(com.danyfy.engine.R.string.update_failed, s.message)
-        com.music.spotui.data.api.AppUpdater.State.Idle -> null
+    if (minimized) return
+    val dismiss = {
+        minimized = false
+        updater.reset(context)
+        com.music.spotui.data.api.UpdateChecker.dismiss(context, r)
+        release = null
     }
-    val busy = state is com.music.spotui.data.api.AppUpdater.State.Downloading || state == com.music.spotui.data.api.AppUpdater.State.Installing
+    val cancelDownload = {
+        minimized = false
+        updater.reset(context)
+        release = null
+    }
     val byHand = (state as? com.music.spotui.data.api.AppUpdater.State.Failed)?.onlyByHand == true
+    val minimize = { minimized = true }
     UpdateDialog(
-        version = r.version,
-        notes = r.notes,
-        status = status,
-        progress = (state as? com.music.spotui.data.api.AppUpdater.State.Downloading)?.progress,
-        button = res.getString(when (state) {
-            com.music.spotui.data.api.AppUpdater.State.NeedsPermission -> com.danyfy.engine.R.string.update_allow
-            is com.music.spotui.data.api.AppUpdater.State.Failed ->
-                if (byHand) com.danyfy.engine.R.string.sys_update_open_page else com.danyfy.engine.R.string.update_retry
-            else -> com.danyfy.engine.R.string.version_sunsetting_dialog_cta_update
-        }),
+        release = r,
+        state = state,
+        byHand = byHand,
         onUpdate = {
             when {
-                busy -> Unit
+                state is com.music.spotui.data.api.AppUpdater.State.Downloading -> minimize()
+                state is com.music.spotui.data.api.AppUpdater.State.Paused -> updater.resumeUpdate(context, r)
+                state == com.music.spotui.data.api.AppUpdater.State.Installing -> minimize()
                 // A release without an APK for this app, or one Android refused over it: its page.
                 r.apkUrl.isBlank() || byHand -> {
-                    updater.reset()
+                    minimized = false
+                    updater.reset(context)
                     release = null
                     context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(r.pageUrl))
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -368,17 +392,260 @@ private fun UpdatePrompt() {
                 else -> start()
             }
         },
-        onLater = { if (!busy) dismiss() },
+        onPause = { updater.pauseUpdate(context) },
+        onResume = { updater.resumeUpdate(context, r) },
+        onMinimize = minimize,
+        onLater = {
+            when (state) {
+                is com.music.spotui.data.api.AppUpdater.State.Downloading,
+                is com.music.spotui.data.api.AppUpdater.State.Paused,
+                com.music.spotui.data.api.AppUpdater.State.Installing -> minimize()
+                else -> dismiss()
+            }
+        },
+        onCancelDownload = cancelDownload,
     )
 }
 
-/** The update card, in the app's own style (dark sheet, green pill), not a system dialog. */
+private fun formatUpdateMb(bytes: Long): String {
+    if (bytes <= 0L) return ""
+    val mb = bytes.toDouble() / (1024.0 * 1024.0)
+    return java.lang.String.format(java.util.Locale.getDefault(), "%.1f MB", mb)
+}
+
+private fun formatByteCounter(downloaded: Long, total: Long): String {
+    val doneMb = formatUpdateMb(downloaded)
+    val totalMb = formatUpdateMb(total)
+    return when {
+        downloaded > 0L && total > 0L -> "$doneMb / $totalMb"
+        downloaded > 0L -> doneMb
+        total > 0L -> totalMb
+        else -> ""
+    }
+}
+
+/** Floating background pill shown above the app while [updateMinimized] is active. */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.UpdateMinimizedOverlay() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val updater = com.music.spotui.data.api.AppUpdater
+    val state by updater.state.collectAsState()
+    val r by updateRelease
+    val minimized by updateMinimized
+    val show = minimized && r != null
+    androidx.compose.animation.AnimatedVisibility(
+        visible = show,
+        enter = androidx.compose.animation.slideInVertically(
+            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 520f),
+            initialOffsetY = { -it },
+        ) + androidx.compose.animation.fadeIn(),
+        exit = androidx.compose.animation.slideOutVertically(
+            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.9f, stiffness = 620f),
+            targetOffsetY = { -it },
+        ) + androidx.compose.animation.fadeOut(),
+        modifier = Modifier
+            .align(androidx.compose.ui.Alignment.TopCenter)
+            .statusBarsPadding()
+            .padding(top = 8.dp, start = 16.dp, end = 16.dp),
+    ) {
+        val release = r ?: return@AnimatedVisibility
+        val isDownloading = state is com.music.spotui.data.api.AppUpdater.State.Downloading
+        val isPaused = state is com.music.spotui.data.api.AppUpdater.State.Paused
+        val isReady = state is com.music.spotui.data.api.AppUpdater.State.ReadyToInstall
+        val rawProgress = when (val s = state) {
+            is com.music.spotui.data.api.AppUpdater.State.Downloading -> s.progress
+            is com.music.spotui.data.api.AppUpdater.State.Paused -> s.progress
+            is com.music.spotui.data.api.AppUpdater.State.ReadyToInstall -> 1f
+            com.music.spotui.data.api.AppUpdater.State.Installing -> -1f
+            else -> 0f
+        }
+        val smoothProgress by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = rawProgress.coerceIn(0f, 1f),
+            animationSpec = androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow),
+            label = "pill_progress",
+        )
+        val pct = if (rawProgress >= 0f) (rawProgress * 100f).toInt().coerceIn(0, 100) else -1
+        val subtitle = when (val s = state) {
+            is com.music.spotui.data.api.AppUpdater.State.Downloading -> buildString {
+                if (pct >= 0) append(context.getString(com.danyfy.engine.R.string.update_downloading_bg_pct, pct))
+                else append(context.getString(com.danyfy.engine.R.string.update_downloading_bg_indeterminate))
+                val bytesText = formatByteCounter(s.downloadedBytes, s.totalBytes)
+                if (bytesText.isNotEmpty()) append(" • ").append(bytesText)
+            }
+            is com.music.spotui.data.api.AppUpdater.State.Paused -> buildString {
+                if (pct >= 0) append(context.getString(com.danyfy.engine.R.string.update_paused, pct))
+                else append(context.getString(com.danyfy.engine.R.string.update_paused_indeterminate))
+                val bytesText = formatByteCounter(s.downloadedBytes, s.totalBytes)
+                if (bytesText.isNotEmpty()) append(" • ").append(bytesText)
+            }
+            com.music.spotui.data.api.AppUpdater.State.Installing -> context.getString(com.danyfy.engine.R.string.update_installing)
+            is com.music.spotui.data.api.AppUpdater.State.ReadyToInstall -> context.getString(com.danyfy.engine.R.string.update_pill_ready, release.version)
+            else -> "DanyFy ${release.version}"
+        }
+        androidx.compose.foundation.layout.Column(
+            modifier = Modifier
+                .widthIn(max = 360.dp)
+                .fillMaxWidth()
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                .background(tone(0xFF1A1C21).copy(alpha = 0.96f))
+                .border(
+                    1.dp,
+                    androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f),
+                    androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+                )
+                .pressable(0.97f) {
+                    if (isReady) updater.launchPendingInstall(context)
+                    else updateMinimized.value = false
+                }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            androidx.compose.foundation.layout.Row(
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                androidx.compose.foundation.layout.Box(
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(com.music.spotui.ui.theme.AppAccent.copy(alpha = 0.16f)),
+                ) {
+                    androidx.compose.material3.Icon(
+                        imageVector = when {
+                            isPaused -> Icons.Rounded.Pause
+                            else -> Icons.Rounded.Download
+                        },
+                        contentDescription = null,
+                        tint = com.music.spotui.ui.theme.AppAccent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
+                androidx.compose.foundation.layout.Column(modifier = Modifier.weight(1f)) {
+                    androidx.compose.material3.Text(
+                        text = "DanyFy ${release.version}",
+                        color = AppText,
+                        fontFamily = com.music.spotui.ui.theme.AppSans,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                    )
+                    androidx.compose.material3.Text(
+                        text = subtitle,
+                        color = AppText.copy(alpha = 0.72f),
+                        fontFamily = com.music.spotui.ui.theme.AppSans,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                    )
+                }
+                if (isDownloading || isPaused) {
+                    androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+                    androidx.compose.foundation.layout.Box(
+                        contentAlignment = androidx.compose.ui.Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(
+                                if (isPaused) com.music.spotui.ui.theme.AppAccent
+                                else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.10f),
+                            )
+                            .pressable(0.90f) {
+                                if (isPaused) updater.resumeUpdate(context, release)
+                                else updater.pauseUpdate(context)
+                            },
+                    ) {
+                        androidx.compose.material3.Icon(
+                            imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                            contentDescription = androidx.compose.ui.res.stringResource(
+                                if (isPaused) com.danyfy.engine.R.string.update_resume else com.danyfy.engine.R.string.update_pause,
+                            ),
+                            tint = if (isPaused) androidx.compose.ui.graphics.Color.Black else AppText,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+            if (isDownloading || isPaused || state == com.music.spotui.data.api.AppUpdater.State.Installing) {
+                val trackMod = Modifier
+                    .padding(top = 8.dp)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                if (rawProgress < 0f && !isPaused) {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        modifier = trackMod,
+                        color = com.music.spotui.ui.theme.AppAccent,
+                        trackColor = AppText.copy(alpha = 0.12f),
+                    )
+                } else {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { smoothProgress },
+                        modifier = trackMod,
+                        color = if (isPaused) com.music.spotui.ui.theme.AppAccent.copy(alpha = 0.65f) else com.music.spotui.ui.theme.AppAccent,
+                        trackColor = AppText.copy(alpha = 0.12f),
+                        drawStopIndicator = {},
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The update card, in the app's own clean dark glass-accent aesthetic, with background pause/resume & minimize. */
 @Composable
 private fun UpdateDialog(
-    version: String, notes: String, status: String?, progress: Float?, button: String,
-    onUpdate: () -> Unit, onLater: () -> Unit,
+    release: com.music.spotui.data.api.UpdateChecker.Release,
+    state: com.music.spotui.data.api.AppUpdater.State,
+    byHand: Boolean,
+    onUpdate: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onMinimize: () -> Unit,
+    onLater: () -> Unit,
+    onCancelDownload: () -> Unit,
 ) {
-    // Only the buttons close it: a touch outside must not (the back gesture still means "Later").
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val res = context.resources
+    val isDownloading = state is com.music.spotui.data.api.AppUpdater.State.Downloading
+    val isPaused = state is com.music.spotui.data.api.AppUpdater.State.Paused
+    val isInstalling = state == com.music.spotui.data.api.AppUpdater.State.Installing
+    val isFailed = state is com.music.spotui.data.api.AppUpdater.State.Failed
+    val isNeedsPerm = state == com.music.spotui.data.api.AppUpdater.State.NeedsPermission
+    val rawProgress: Float? = when (state) {
+        is com.music.spotui.data.api.AppUpdater.State.Downloading -> state.progress
+        is com.music.spotui.data.api.AppUpdater.State.Paused -> state.progress
+        com.music.spotui.data.api.AppUpdater.State.Installing -> -1f
+        is com.music.spotui.data.api.AppUpdater.State.ReadyToInstall -> 1f
+        else -> null
+    }
+    val smoothProgress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = (rawProgress ?: 0f).coerceIn(0f, 1f),
+        animationSpec = androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow),
+        label = "dialog_progress",
+    )
+    val bytesCounter = when (state) {
+        is com.music.spotui.data.api.AppUpdater.State.Downloading -> formatByteCounter(state.downloadedBytes, state.totalBytes)
+        is com.music.spotui.data.api.AppUpdater.State.Paused -> formatByteCounter(state.downloadedBytes, state.totalBytes)
+        else -> ""
+    }
+    val statusText: String? = when (state) {
+        is com.music.spotui.data.api.AppUpdater.State.Downloading -> {
+            val pct = (state.progress * 100f).toInt().coerceIn(0, 100)
+            if (state.progress >= 0f) res.getString(com.danyfy.engine.R.string.update_downloading_bg, pct)
+            else res.getString(com.danyfy.engine.R.string.update_downloading_bg_indeterminate)
+        }
+        is com.music.spotui.data.api.AppUpdater.State.Paused -> {
+            val pct = (state.progress * 100f).toInt().coerceIn(0, 100)
+            if (state.progress >= 0f) res.getString(com.danyfy.engine.R.string.update_paused, pct)
+            else res.getString(com.danyfy.engine.R.string.update_paused_indeterminate)
+        }
+        com.music.spotui.data.api.AppUpdater.State.Installing -> res.getString(com.danyfy.engine.R.string.update_installing)
+        is com.music.spotui.data.api.AppUpdater.State.ReadyToInstall -> res.getString(com.danyfy.engine.R.string.update_ready)
+        com.music.spotui.data.api.AppUpdater.State.NeedsPermission -> res.getString(com.danyfy.engine.R.string.update_needs_permission)
+        is com.music.spotui.data.api.AppUpdater.State.Failed ->
+            if (state.onlyByHand) state.message else res.getString(com.danyfy.engine.R.string.update_failed, state.message)
+        com.music.spotui.data.api.AppUpdater.State.Idle -> null
+    }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onLater,
         properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false),
@@ -387,71 +654,345 @@ private fun UpdateDialog(
             horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-                .background(tone(0xFF242424))
-                .padding(horizontal = 24.dp, vertical = 28.dp),
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(tone(0xFF21262D), tone(0xFF17181C)),
+                    ),
+                )
+                .border(
+                    1.dp,
+                    androidx.compose.ui.graphics.Color.White.copy(alpha = 0.11f),
+                    androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                )
+                .padding(horizontal = 22.dp, vertical = 24.dp),
         ) {
-            androidx.compose.foundation.Image(
-                painter = androidx.compose.ui.res.painterResource(com.danyfy.engine.R.drawable.ic_launcher_foreground),
-                contentDescription = null,
-                modifier = Modifier.size(72.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
-                    .background(tone(0xFF181818)),
-            )
-            androidx.compose.material3.Text(
-                androidx.compose.ui.res.stringResource(com.danyfy.engine.R.string.main_update_available),
-                color = AppText, fontFamily = com.music.spotui.ui.theme.AppSans,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 20.sp,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.padding(top = 18.dp),
-            )
-            androidx.compose.material3.Text(
-                "DanyFy $version", color = AppText.copy(alpha = 0.7f),
-                fontFamily = com.music.spotui.ui.theme.AppSans, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp),
-            )
-            // What's new (the release's CHANGELOG section), scrollable if long.
-            if (notes.isNotBlank()) androidx.compose.material3.Text(
-                notes, color = AppText.copy(alpha = 0.8f),
-                fontFamily = com.music.spotui.ui.theme.AppSans, fontSize = 14.sp, lineHeight = 20.sp,
-                modifier = Modifier.padding(top = 16.dp).fillMaxWidth().heightIn(max = 240.dp)
-                    .verticalScroll(androidx.compose.foundation.rememberScrollState()),
-            )
-            // The download and install, under the notes.
-            if (status != null) androidx.compose.material3.Text(
-                status, color = AppText.copy(alpha = 0.8f),
-                fontFamily = com.music.spotui.ui.theme.AppSans, fontSize = 14.sp,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.padding(top = 16.dp).fillMaxWidth(),
-            )
-            if (progress != null) {
-                val bar = Modifier.padding(top = 10.dp).fillMaxWidth().height(4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
-                if (progress < 0f) androidx.compose.material3.LinearProgressIndicator(
-                    modifier = bar, color = com.music.spotui.ui.theme.AppAccent, trackColor = AppText.copy(alpha = 0.15f))
-                else androidx.compose.material3.LinearProgressIndicator(
-                    progress = { progress }, modifier = bar, color = com.music.spotui.ui.theme.AppAccent,
-                    trackColor = AppText.copy(alpha = 0.15f), drawStopIndicator = {})
-            }
-            androidx.compose.foundation.layout.Box(
-                contentAlignment = androidx.compose.ui.Alignment.Center,
-                modifier = Modifier
-                    .padding(top = 24.dp)
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .pressable(0.96f, onClick = onUpdate)
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
-                    .background(com.music.spotui.ui.theme.AppAccent),
+            androidx.compose.foundation.layout.Row(
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
             ) {
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(com.danyfy.engine.R.drawable.ic_launcher_foreground),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                        .background(tone(0xFF121316))
+                        .border(
+                            1.dp,
+                            com.music.spotui.ui.theme.AppAccent.copy(alpha = 0.28f),
+                            androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                        ),
+                )
+                androidx.compose.foundation.layout.Spacer(Modifier.width(14.dp))
+                androidx.compose.foundation.layout.Column(modifier = Modifier.weight(1f)) {
+                    androidx.compose.material3.Text(
+                        text = androidx.compose.ui.res.stringResource(com.danyfy.engine.R.string.main_update_available),
+                        color = AppText,
+                        fontFamily = com.music.spotui.ui.theme.AppSans,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        fontSize = 18.sp,
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(4.dp))
+                    androidx.compose.foundation.layout.Box(
+                        modifier = Modifier
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                            .background(com.music.spotui.ui.theme.AppAccent.copy(alpha = 0.16f))
+                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                    ) {
+                        androidx.compose.material3.Text(
+                            text = "DanyFy ${release.version}",
+                            color = com.music.spotui.ui.theme.AppAccent,
+                            fontFamily = com.music.spotui.ui.theme.AppSans,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
+
+            // What's new release highlights inside a clean structured card.
+            if (release.notes.isNotBlank()) {
+                val lines = androidx.compose.runtime.remember(release.notes) {
+                    release.notes.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                }
+                androidx.compose.foundation.layout.Column(
+                    modifier = Modifier
+                        .padding(top = 16.dp)
+                        .fillMaxWidth()
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                        .background(tone(0xFF111215))
+                        .border(
+                            1.dp,
+                            androidx.compose.ui.graphics.Color.White.copy(alpha = 0.06f),
+                            androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                        )
+                        .padding(14.dp),
+                ) {
+                    androidx.compose.material3.Text(
+                        text = androidx.compose.ui.res.stringResource(com.danyfy.engine.R.string.update_whats_new).uppercase(),
+                        color = AppText.copy(alpha = 0.52f),
+                        fontFamily = com.music.spotui.ui.theme.AppSans,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        fontSize = 11.sp,
+                        letterSpacing = 0.8.sp,
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
+                    androidx.compose.foundation.layout.Column(
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 200.dp)
+                            .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                    ) {
+                        lines.forEach { raw ->
+                            val isBullet = raw.startsWith("- ") || raw.startsWith("* ") || raw.startsWith("• ")
+                            val clean = if (isBullet) raw.drop(2).trimStart() else raw
+                            androidx.compose.foundation.layout.Row(
+                                verticalAlignment = androidx.compose.ui.Alignment.Top,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                if (isBullet) {
+                                    androidx.compose.foundation.layout.Box(
+                                        modifier = Modifier
+                                            .padding(top = 7.dp, end = 8.dp)
+                                            .size(5.dp)
+                                            .clip(androidx.compose.foundation.shape.CircleShape)
+                                            .background(com.music.spotui.ui.theme.AppAccent),
+                                    )
+                                }
+                                androidx.compose.material3.Text(
+                                    text = clean,
+                                    color = AppText.copy(alpha = 0.86f),
+                                    fontFamily = com.music.spotui.ui.theme.AppSans,
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 19.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Live status & progress card.
+            if (statusText != null || rawProgress != null) {
+                val cardBg = if (isFailed) androidx.compose.ui.graphics.Color(0xFF2B181A) else tone(0xFF111215)
+                val cardBorder = if (isFailed) androidx.compose.ui.graphics.Color(0xFFCF6679).copy(alpha = 0.35f)
+                else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f)
+                androidx.compose.foundation.layout.Column(
+                    modifier = Modifier
+                        .padding(top = 14.dp)
+                        .fillMaxWidth()
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                        .background(cardBg)
+                        .border(1.dp, cardBorder, androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                        .padding(14.dp),
+                ) {
+                    androidx.compose.foundation.layout.Row(
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        androidx.compose.material3.Text(
+                            text = statusText.orEmpty(),
+                            color = if (isFailed) androidx.compose.ui.graphics.Color(0xFFFF8A95) else AppText.copy(alpha = 0.92f),
+                            fontFamily = com.music.spotui.ui.theme.AppSans,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (bytesCounter.isNotEmpty()) {
+                            androidx.compose.material3.Text(
+                                text = bytesCounter,
+                                color = AppText.copy(alpha = 0.62f),
+                                fontFamily = com.music.spotui.ui.theme.AppSans,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                    if (rawProgress != null) {
+                        val bar = Modifier
+                            .padding(top = 10.dp)
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                        if (rawProgress < 0f && !isPaused) {
+                            androidx.compose.material3.LinearProgressIndicator(
+                                modifier = bar,
+                                color = com.music.spotui.ui.theme.AppAccent,
+                                trackColor = AppText.copy(alpha = 0.14f),
+                            )
+                        } else {
+                            androidx.compose.material3.LinearProgressIndicator(
+                                progress = { smoothProgress },
+                                modifier = bar,
+                                color = if (isPaused) com.music.spotui.ui.theme.AppAccent.copy(alpha = 0.65f) else com.music.spotui.ui.theme.AppAccent,
+                                trackColor = AppText.copy(alpha = 0.14f),
+                                drawStopIndicator = {},
+                            )
+                        }
+                    }
+                    if (isDownloading) {
+                        androidx.compose.material3.Text(
+                            text = androidx.compose.ui.res.stringResource(com.danyfy.engine.R.string.update_downloading_bg_hint),
+                            color = AppText.copy(alpha = 0.64f),
+                            fontFamily = com.music.spotui.ui.theme.AppSans,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    } else if (isPaused) {
+                        androidx.compose.material3.Text(
+                            text = androidx.compose.ui.res.stringResource(com.danyfy.engine.R.string.update_paused_hint),
+                            color = AppText.copy(alpha = 0.64f),
+                            fontFamily = com.music.spotui.ui.theme.AppSans,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+            } else {
                 androidx.compose.material3.Text(
-                    button,
-                    color = androidx.compose.ui.graphics.Color.Black, fontFamily = com.music.spotui.ui.theme.AppSans,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 16.sp,
+                    text = androidx.compose.ui.res.stringResource(com.danyfy.engine.R.string.update_idle_bg_hint),
+                    color = AppText.copy(alpha = 0.62f),
+                    fontFamily = com.music.spotui.ui.theme.AppSans,
+                    fontSize = 12.5.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(top = 12.dp),
                 )
             }
-            androidx.compose.material3.Text(
-                androidx.compose.ui.res.stringResource(com.danyfy.engine.R.string.age_assurance_intro_cta_not_now),
-                color = AppText, fontFamily = com.music.spotui.ui.theme.AppSans,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 15.sp,
-                modifier = Modifier.padding(top = 8.dp).pressable(0.96f, onClick = onLater).padding(horizontal = 24.dp, vertical = 12.dp),
-            )
+
+            // Primary action buttons.
+            if (isDownloading || isPaused) {
+                androidx.compose.foundation.layout.Row(
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(top = 18.dp).fillMaxWidth(),
+                ) {
+                    val leftAccent = isPaused
+                    androidx.compose.foundation.layout.Row(
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .pressable(0.95f) { if (isPaused) onResume() else onPause() }
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                            .background(if (leftAccent) com.music.spotui.ui.theme.AppAccent else tone(0xFF282A30))
+                            .then(
+                                if (leftAccent) Modifier
+                                else Modifier.border(
+                                    1.dp,
+                                    androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f),
+                                    androidx.compose.foundation.shape.RoundedCornerShape(50),
+                                ),
+                            ),
+                    ) {
+                        androidx.compose.material3.Icon(
+                            imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                            contentDescription = null,
+                            tint = if (leftAccent) androidx.compose.ui.graphics.Color.Black else AppText,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                        androidx.compose.material3.Text(
+                            text = androidx.compose.ui.res.stringResource(
+                                if (isPaused) com.danyfy.engine.R.string.update_resume else com.danyfy.engine.R.string.update_pause,
+                            ),
+                            color = if (leftAccent) androidx.compose.ui.graphics.Color.Black else AppText,
+                            fontFamily = com.music.spotui.ui.theme.AppSans,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            fontSize = 14.5.sp,
+                        )
+                    }
+                    val rightAccent = isDownloading
+                    androidx.compose.foundation.layout.Row(
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .pressable(0.95f, onClick = onMinimize)
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                            .background(if (rightAccent) com.music.spotui.ui.theme.AppAccent else tone(0xFF282A30))
+                            .then(
+                                if (rightAccent) Modifier
+                                else Modifier.border(
+                                    1.dp,
+                                    androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f),
+                                    androidx.compose.foundation.shape.RoundedCornerShape(50),
+                                ),
+                            ),
+                    ) {
+                        androidx.compose.material3.Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = if (rightAccent) androidx.compose.ui.graphics.Color.Black else AppText,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        androidx.compose.foundation.layout.Spacer(Modifier.width(4.dp))
+                        androidx.compose.material3.Text(
+                            text = androidx.compose.ui.res.stringResource(com.danyfy.engine.R.string.update_minimize),
+                            color = if (rightAccent) androidx.compose.ui.graphics.Color.Black else AppText,
+                            fontFamily = com.music.spotui.ui.theme.AppSans,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            fontSize = 14.5.sp,
+                        )
+                    }
+                }
+                androidx.compose.material3.Text(
+                    text = androidx.compose.ui.res.stringResource(com.danyfy.engine.R.string.update_cancel_download),
+                    color = AppText.copy(alpha = 0.66f),
+                    fontFamily = com.music.spotui.ui.theme.AppSans,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                    fontSize = 13.5.sp,
+                    modifier = Modifier
+                        .padding(top = 10.dp)
+                        .pressable(0.95f, onClick = onCancelDownload)
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            } else {
+                val primaryLabel = res.getString(
+                    when {
+                        isInstalling -> com.danyfy.engine.R.string.update_minimize
+                        isNeedsPerm -> com.danyfy.engine.R.string.update_allow
+                        isFailed && byHand -> com.danyfy.engine.R.string.sys_update_open_page
+                        isFailed -> com.danyfy.engine.R.string.update_retry
+                        else -> com.danyfy.engine.R.string.version_sunsetting_dialog_cta_update
+                    },
+                )
+                androidx.compose.foundation.layout.Box(
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                    modifier = Modifier
+                        .padding(top = 18.dp)
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .pressable(0.96f, onClick = if (isInstalling) onMinimize else onUpdate)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                        .background(com.music.spotui.ui.theme.AppAccent),
+                ) {
+                    androidx.compose.material3.Text(
+                        text = primaryLabel,
+                        color = androidx.compose.ui.graphics.Color.Black,
+                        fontFamily = com.music.spotui.ui.theme.AppSans,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        fontSize = 15.5.sp,
+                    )
+                }
+                if (!isInstalling) {
+                    androidx.compose.material3.Text(
+                        text = androidx.compose.ui.res.stringResource(com.danyfy.engine.R.string.age_assurance_intro_cta_not_now),
+                        color = AppText.copy(alpha = 0.78f),
+                        fontFamily = com.music.spotui.ui.theme.AppSans,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        fontSize = 14.5.sp,
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .pressable(0.96f, onClick = onLater)
+                            .padding(horizontal = 24.dp, vertical = 10.dp),
+                    )
+                }
+            }
         }
     }
 }

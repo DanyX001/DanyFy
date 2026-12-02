@@ -143,6 +143,8 @@ private class SettingsStackController<T : Any>(initialPage: T) {
     var predictiveDrivenByAnim by mutableStateOf(false)
     var predictiveProgress by mutableFloatStateOf(0f)
     var transitionGen by mutableIntStateOf(0)
+    var useSpringDriver = false
+    val springFraction = androidx.compose.runtime.mutableFloatStateOf(0f)
 
     /**
      * Synchronizes push/pop layer assignments BEFORE the first frame draws so a tapped setting
@@ -159,6 +161,7 @@ private class SettingsStackController<T : Any>(initialPage: T) {
             inPredictiveBack = false
             predictiveDrivenByAnim = false
             predictiveProgress = 0f
+            useSpringDriver = false
             under = null
             over = page
             isPop = false
@@ -175,7 +178,10 @@ private class SettingsStackController<T : Any>(initialPage: T) {
         under = if (pushing) prev else page
         over = if (pushing) page else prev
         isPop = !pushing
-        syncInitialReveal = if (pushing) 1f else 0f
+        val init = if (pushing) 1f else 0f
+        syncInitialReveal = init
+        springFraction.floatValue = init
+        useSpringDriver = false
         transitionActive = true
         transitionGen++
     }
@@ -207,6 +213,49 @@ internal fun <T : Any> SettingsStackHost(
         }
     }
 
+    val scaleOut = remember { FloatArray(3) }
+
+    suspend fun animateClampedSpring(
+        revealState: androidx.compose.runtime.MutableFloatState,
+        target: Float,
+        stiffness: Double,
+        damping: Double,
+    ) {
+        var pos = revealState.floatValue.toDouble()
+        var vel = 0.0
+        var lastNs = androidx.compose.runtime.withFrameNanos { it }
+        while (true) {
+            val nowNs = androidx.compose.runtime.withFrameNanos { it }
+            val dt = ((nowNs - lastNs) / 1e9).coerceIn(0.0, 0.025)
+            lastNs = nowNs
+            val active = if (com.music.spotui.rust.DanyFyRustAudio.available) {
+                val keep = com.music.spotui.rust.DanyFyRustAudio.nativeStepSpring(
+                    pos, vel, target.toDouble(), dt, stiffness, damping, 0.002, 0.02, scaleOut,
+                )
+                pos = scaleOut[0].toDouble()
+                vel = scaleOut[1].toDouble()
+                keep
+            } else {
+                var rem = dt
+                while (rem > 0.0) {
+                    val step = if (rem > 1.0 / 240.0) 1.0 / 240.0 else rem
+                    val accel = -stiffness * (pos - target) - damping * vel
+                    vel += accel * step
+                    pos += vel * step
+                    rem -= step
+                }
+                val done = kotlin.math.abs(pos - target) <= 0.002 && kotlin.math.abs(vel) <= 0.02
+                if (done) {
+                    pos = target.toDouble()
+                    vel = 0.0
+                }
+                !done
+            }
+            revealState.floatValue = pos.toFloat().coerceIn(0f, 1f)
+            if (!active) break
+        }
+    }
+
     val currentGen = ctrl.transitionGen
     LaunchedEffect(currentGen) {
         if (currentGen == 0 || !ctrl.transitionActive || ctrl.inPredictiveBack) return@LaunchedEffect
@@ -215,24 +264,24 @@ internal fun <T : Any> SettingsStackHost(
         val pushing = !ctrl.isPop
         if (initFrac != null) {
             reveal.snapTo(initFrac)
+            ctrl.springFraction.floatValue = initFrac
+            ctrl.useSpringDriver = !reduce
         }
         if (reduce) {
+            ctrl.useSpringDriver = false
             reveal.animateTo(
                 if (pushing) 0f else 1f,
                 tween(com.music.spotui.ui.immersive.motion.ImmersiveMotion.FADE_MS),
             )
         } else if (pushing) {
-            reveal.animateTo(
-                0f,
-                spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = 0.002f),
-            )
+            ctrl.useSpringDriver = true
+            animateClampedSpring(ctrl.springFraction, 0f, stiffness = 520.0, damping = 42.0)
         } else {
-            reveal.animateTo(
-                1f,
-                tween(com.music.spotui.ui.immersive.motion.ImmersiveMotion.MEDIUM_MS, easing = FastOutSlowInEasing),
-            )
+            ctrl.useSpringDriver = true
+            animateClampedSpring(ctrl.springFraction, 1f, stiffness = 620.0, damping = 47.0)
         }
         if (ctrl.transitionGen == currentGen && !ctrl.inPredictiveBack) {
+            ctrl.useSpringDriver = false
             ctrl.under = null
             ctrl.over = ctrl.lastObservedTop
             ctrl.transitionActive = false
@@ -246,6 +295,7 @@ internal fun <T : Any> SettingsStackHost(
         val currentPage = stack.lastOrNull() ?: rootPage
         val capturedGen = ++ctrl.transitionGen
         ctrl.transitionActive = false
+        ctrl.useSpringDriver = false
         ctrl.syncInitialReveal = null
         ctrl.inPredictiveBack = true
         ctrl.predictiveDrivenByAnim = false
@@ -346,6 +396,7 @@ internal fun <T : Any> SettingsStackHost(
                     sync != null -> sync
                     inPredState.value && !animDrivenState.value ->
                         if (SwipeBackState.interactive) SwipeBackState.activeProgress else predProgState.value
+                    ctrl.useSpringDriver -> ctrl.springFraction.floatValue.coerceIn(0f, 1f)
                     else -> reveal.value.coerceIn(0f, 1f)
                 }
             }
@@ -1489,7 +1540,7 @@ private fun AppPage(navController: NavController, back: () -> Unit) {
                     detailColor = if (check.isError) Immersive.Destructive else Immersive.TextSecondary,
                     onClick = {
                         com.music.spotui.di.Haptics.click()
-                        if (known != null) com.music.spotui.updateRelease.value = known
+                        if (known != null) com.music.spotui.showUpdateRelease(known)
                         else scope.launch { check.run() }
                     },
                     trailing = {

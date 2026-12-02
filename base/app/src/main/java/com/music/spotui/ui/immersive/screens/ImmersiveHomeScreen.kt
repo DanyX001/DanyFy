@@ -314,7 +314,7 @@ private fun HomeItem.cardSubtitle(): String = when (this) {
 /** The lead carousel: big artwork cards with the caption over a scrim, the next one peeking in. */
 @Composable
 private fun HeroSection(navController: NavController, section: HomeSection, playingContext: State<String>) {
-    Column(Modifier.padding(bottom = 26.dp)) {
+    Column(Modifier.padding(bottom = 20.dp)) {
         SectionHeader(section.title)
         BoxWithConstraints {
             // Measured: the card has a ceiling as well as a fraction, and the skeleton agrees.

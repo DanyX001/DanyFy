@@ -56,14 +56,14 @@ import com.music.spotui.ui.immersive.Immersive
  */
 val ImmersiveShelfCardWidth = 150.dp
 
-/** Share of the row a lead-shelf card takes, so the next one peeks in past it. */
-private const val HERO_CARD_FRACTION = 0.70f
+/** Share of the row a lead-shelf mix card takes (~2 cards visible side-by-side so swiping to Library is effortless). */
+private const val HERO_CARD_FRACTION = 0.44f
 
-/** How wide a lead-shelf card is ever allowed to get: a caption over some artwork, not a poster. */
-private val HERO_CARD_MAX_WIDTH = 320.dp
+/** Compact cap for lead-shelf mix cards so they never dominate vertical screen height. */
+private val HERO_CARD_MAX_WIDTH = 196.dp
 
-/** A lead-shelf card's proportions: a touch taller than it is wide. */
-const val ImmersiveHeroCardRatio = 0.92f
+/** Clean square proportions for Made For You mix cards. */
+const val ImmersiveHeroCardRatio = 1.0f
 
 /**
  * How wide a lead-shelf card should be in a row [available] wide — the shared answer for the real
@@ -269,19 +269,19 @@ fun ImmersiveLargeAlbumCard(
                 .fillMaxWidth()
                 .align(Alignment.BottomStart)
                 .background(HeroCardScrim)
-                .padding(start = 16.dp, end = 16.dp, top = 34.dp, bottom = 14.dp),
+                .padding(start = 12.dp, end = 12.dp, top = 26.dp, bottom = 10.dp),
         ) {
             Text(
                 text = title,
-                style = Immersive.Headline.copy(color = if (playing) Immersive.Accent else Color.White),
+                style = Immersive.BodyStrong.copy(color = if (playing) Immersive.Accent else Color.White),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = Immersive.Subhead.copy(color = Color.White.copy(alpha = 0.72f)),
-                    maxLines = 2,
+                    style = Immersive.Caption.copy(color = Color.White.copy(alpha = 0.76f)),
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

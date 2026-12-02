@@ -1237,7 +1237,7 @@ private fun AboutRow() {
         Modifier.fillMaxWidth()
             .clickable {
                 com.music.spotui.di.Haptics.click()
-                if (known != null) com.music.spotui.updateRelease.value = known
+                if (known != null) com.music.spotui.showUpdateRelease(known)
                 else scope.launch { check.run() }
             }
             .padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),

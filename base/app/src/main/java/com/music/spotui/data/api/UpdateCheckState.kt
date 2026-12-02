@@ -40,7 +40,7 @@ class UpdateCheckState(private val context: Context) {
         when (outcome) {
             is UpdateChecker.Outcome.Found -> {
                 message = context.getString(R.string.settings_update_available, outcome.release.version)
-                com.music.spotui.updateRelease.value = outcome.release
+                com.music.spotui.showUpdateRelease(outcome.release)
             }
             UpdateChecker.Outcome.UpToDate -> message = context.getString(R.string.settings_update_uptodate_now)
             is UpdateChecker.Outcome.Failed -> {

@@ -178,4 +178,58 @@ class DanyFyRustAudioTest {
             DanyFyRustAudio.nativePillDestroy(handle)
         }
     }
+
+    @Test
+    fun nativeStepSpringAdvancesSmoothlyAndClampsSlowFrames() {
+        val state = FloatArray(3)
+        val stiffness = 560.0
+        val damping = 2.0 * 0.94 * kotlin.math.sqrt(stiffness)
+        // Normal frame tick
+        assertTrue(
+            DanyFyRustAudio.nativeStepSpring(
+                pos = 1.0,
+                vel = 0.0,
+                target = 0.0,
+                dt = 1.0 / 60.0,
+                stiffness = stiffness,
+                damping = damping,
+                posEps = 0.001,
+                velEps = 0.01,
+                out = state,
+            ),
+        )
+        assertTrue("normal step should move partway toward 0, got ${state[0]}", state[0] in 0.70f..0.995f)
+
+        // Massive 250ms Frame-0 / shader stall must clamp dt so animation still slides rather than popping straight to 0.
+        assertTrue(
+            DanyFyRustAudio.nativeStepSpring(
+                pos = 1.0,
+                vel = 0.0,
+                target = 0.0,
+                dt = 0.250,
+                stiffness = stiffness,
+                damping = damping,
+                posEps = 0.001,
+                velEps = 0.01,
+                out = state,
+            ),
+        )
+        assertTrue("clamped slow frame must not pop directly to 0: ${state[0]}", state[0] > 0.65f)
+
+        // Repeated 60Hz ticks settle cleanly to target.
+        var pos = 1.0
+        var vel = 0.0
+        var settled = false
+        for (frame in 0 until 90) {
+            val running = DanyFyRustAudio.nativeStepSpring(pos, vel, 0.0, 1.0 / 60.0, stiffness, damping, 0.001, 0.01, state)
+            pos = state[0].toDouble()
+            vel = state[1].toDouble()
+            if (!running) {
+                settled = true
+                break
+            }
+        }
+        assertTrue("spring should settle cleanly within 90 frames: pos=$pos vel=$vel", settled)
+        assertEquals(0.0, pos, 0.001)
+    }
 }

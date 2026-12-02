@@ -1,9 +1,9 @@
 {
-  "version": "1.0.258",
-  "versionCode": 258,
+  "version": "1.0.259",
+  "versionCode": 259,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.258-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.258-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.258-Universal.apk",
-  "notes": "- Instant Back-Swipe: Removed swipe startup lag so pages follow your finger right away with smooth motion\n- Fixed Settings Taps: Opening settings now slides smoothly with no flicker, no missed taps, and smoother back-swipes\n- Faster, Snappier App: Eliminated extra background blur stalls on taps and scrolling, cached glass edges, and moved tab pill physics and artwork blurring into native Rust"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.259-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.259-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.259-Universal.apk",
+  "notes": "- Instant Taps & Smooth Slides: Removed tap lag on cards and settings rows, and added smooth slide animations powered by our native Rust spring timer\n- Smaller Made For You Cards: Shrunk the Made For You hero mixes on Home so swiping to Library is quick and effortless\n- Better Background Updates: Redesigned the update popup with live progress, Pause/Resume and Minimize controls, and automatic notification cleanup when downloads finish"
 }

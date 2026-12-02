@@ -49,17 +49,17 @@ object ImmersiveMotion {
     /** A sheet warming into its cover's colours the first time it is seen: quicker than the player's [TINT_MS], as a sheet is brief. */
     const val SHEET_TINT_MS = 300
 
-    /** Press feedback (scale under the finger): stiff and fully damped, it never wobbles. */
-    fun <T> pressSpring() = spring<T>(stiffness = 1800f)
+    /** Press feedback (scale under the finger): crisp, snappy response with zero delay. */
+    fun <T> pressSpring() = spring<T>(stiffness = 2400f)
 
     /**
      * Glass objects that travel (the tab selection pill, a lens): one soft pass beyond the mark,
-     * then settled. Damping 0.72, stiffness 320.
+     * then settled. Damping 0.72, stiffness 420.
      */
-    fun <T> glassSpring() = spring<T>(dampingRatio = 0.72f, stiffness = 380f)
+    fun <T> glassSpring() = spring<T>(dampingRatio = 0.72f, stiffness = 420f)
 
     /** Release of a glass surface after a press: a touch of overshoot. */
-    fun <T> releaseSpring() = spring<T>(dampingRatio = 0.65f, stiffness = 750f)
+    fun <T> releaseSpring() = spring<T>(dampingRatio = 0.62f, stiffness = 920f)
 
     /** Content that resizes inside a floating container (controls opening in a pill). */
     fun <T> sizeSpring() = spring<T>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
@@ -96,13 +96,13 @@ object ImmersiveMotion {
             val tabDir = com.music.spotui.ui.navigation.SwipeBackState.tabSlideDirection
             val tabSwipe = !reduce && isTabSwitch() && tabDir != 0
             val still = reduce || (isTabSwitch() && tabDir == 0)
-            PageFade.slidePop = tabSwipe
+            PageFade.slidePop = tabSwipe || !still
             PageFade.enterMs = if (still) FADE_MS else if (tabSwipe) TAB_SWIPE_MS else PAGE_MS / 2
             when {
                 tabSwipe -> slideInHorizontally(tween(TAB_SWIPE_MS, easing = FastOutSlowInEasing)) { if (tabDir > 0) it else -it }
                 // Tabs cross-fade over FADE_MS; without an enter transition, Compose detaches the outgoing tab immediately (#172).
                 still -> fadeIn(tween(FADE_MS))
-                else -> slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset(1, 1))) { it }
+                else -> slideInHorizontally(spring(dampingRatio = 0.94f, stiffness = 560f, visibilityThreshold = IntOffset(1, 1))) { it }
             }
         }
 
@@ -110,12 +110,12 @@ object ImmersiveMotion {
             val tabDir = com.music.spotui.ui.navigation.SwipeBackState.tabSlideDirection
             val tabSwipe = !reduce && isTabSwitch() && tabDir != 0
             val still = reduce || (isTabSwitch() && tabDir == 0)
-            PageFade.slidePop = tabSwipe
-            PageFade.exitMs = if (still) FADE_MS else if (tabSwipe) TAB_SWIPE_MS else PAGE_MS
+            PageFade.slidePop = tabSwipe || !still
+            PageFade.exitMs = if (still) FADE_MS else if (tabSwipe) TAB_SWIPE_MS else 220
             when {
                 tabSwipe -> slideOutHorizontally(tween(TAB_SWIPE_MS, easing = FastOutSlowInEasing)) { if (tabDir > 0) -it / 3 else it / 3 }
                 still -> ExitTransition.None
-                else -> slideOutHorizontally(tween(PAGE_MS)) { -it / 3 }
+                else -> slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 4 }
             }
         }
 
