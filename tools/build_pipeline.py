@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-ORPHEON Automated Build System & Mini Download Website Generator
+DANYFY Automated Build System & Mini Download Website Generator
 ================================================================
 Implements the Continuous Development Pipeline:
   SOURCE CODE CHANGE
@@ -12,12 +12,12 @@ Implements the Continuous Development Pipeline:
     -> APK GENERATION
     -> CHECKSUM GENERATION (SHA-256)
     -> CHANGELOG GENERATION
-    -> DOWNLOAD WEBSITE UPDATE ("ORPHEON BUILDS")
+    -> DOWNLOAD WEBSITE UPDATE ("DANYFY BUILDS")
 
 Rules enforced:
 - Never publishes a broken, unsigned, or incomplete build.
 - Preserves all previous builds and distinguishes 'stable' vs 'experimental' channels.
-- Generates static HTML/CSS/JS + JSON manifest in /root/Orpheon/website/.
+- Generates static HTML/CSS/JS + JSON manifest in /root/danyfy/website/.
 """
 
 import argparse
@@ -49,13 +49,13 @@ APKSIGNER_BIN = "/opt/android-sdk/build-tools/36.0.0/apksigner"
 
 APK_VARIANT_SPECS = [
     {
-        "source_Release": "app/build/release-apks/Orpheon-Beta-1.0.0-universal.apk",
+        "source_Release": "app/build/release-apks/DanyFy-Beta-1.0.0-universal.apk",
         "source_debug": "app/build/outputs/apk/debug/app-universal-debug.apk",
         "target_suffix": "universal",
         "label": "Universal APK (Rust Audio Engine)",
-        "arch": "arm64-v8a, armeabi-v7a, x86_64, x86 + liborpheon_rust.so",
+        "arch": "arm64-v8a, armeabi-v7a, x86_64, x86 + libdanyfy_rust.so",
         "recommended": True,
-        "description": "All-in-one Universal APK powered by the Native Rust Audio & SIMD DSP Engine (liborpheon_rust.so) for all Android phones and architectures.",
+        "description": "All-in-one Universal APK powered by the Native Rust Audio & SIMD DSP Engine (libdanyfy_rust.so) for all Android phones and architectures.",
     },
 ]
 
@@ -102,14 +102,14 @@ SRC_EXCLUDE_SUFFIXES = {".jks", ".keystore", ".p12", ".pem", ".apk", ".zip", ".l
 
 
 def create_source_archive(version_str: str) -> Path:
-    """Package the full clean Orpheon source tree into WEBSITE_DIR."""
+    """Package the full clean DanyFy source tree into WEBSITE_DIR."""
     WEBSITE_DIR.mkdir(parents=True, exist_ok=True)
-    for stale in WEBSITE_DIR.glob("Orpheon-*-src.zip"):
+    for stale in WEBSITE_DIR.glob("DanyFy-*-src.zip"):
         stale.unlink(missing_ok=True)
-    archive_name = f"Orpheon-v{version_str}-src.zip"
+    archive_name = f"DanyFy-v{version_str}-src.zip"
     tmp_path = WEBSITE_DIR / f".{archive_name}.tmp"
     out_path = WEBSITE_DIR / archive_name
-    root_prefix = f"orpheon-v{version_str}-src"
+    root_prefix = f"danyfy-v{version_str}-src"
 
     with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for dirpath, dirnames, filenames in os.walk(ROOT_DIR):
@@ -178,7 +178,7 @@ def verify_apk(apk_path: Path) -> dict:
         if not sig_ok:
             raise RuntimeError(f"APK signature verification failed for {apk_path.name}: {res.stderr}")
 
-    pkg_name = "app.myspoti"
+    pkg_name = "com.danyfy"
     min_sdk = "26"
     target_sdk = "36"
     native_code = []
@@ -227,7 +227,7 @@ def get_local_ip() -> str:
 
 
 DEFAULT_RELEASE_NOTES = [
-    "Built Native Rust Audio & SIMD DSP Engine (liborpheon_rust.so, rustc 1.99.1 LTO/opt-level=3) across arm64-v8a, armeabi-v7a, x86_64, and x86: zero-allocation direct-ByteBuffer 10-band Trapezoidal SVF Equalizer + lookahead limiter, Mid/Side Spatial Stereo Widener, native MP4 Widevine PSSH parser, and kernel CFS ANDROID_PRIORITY_URGENT_AUDIO (-19) real-time audio thread booster.",
+    "Built Native Rust Audio & SIMD DSP Engine (libdanyfy_rust.so, rustc 1.99.1 LTO/opt-level=3) across arm64-v8a, armeabi-v7a, x86_64, and x86: zero-allocation direct-ByteBuffer 10-band Trapezoidal SVF Equalizer + lookahead limiter, Mid/Side Spatial Stereo Widener, native MP4 Widevine PSSH parser, and kernel CFS ANDROID_PRIORITY_URGENT_AUDIO (-19) real-time audio thread booster.",
     "Fixed Critical Background Reload & Connect Hijack Bug in SpotifyPlayer.watchStalls() & SongPlayer: when NativeAudio (:engine-android) is playing and Android freezes the idle WebView renderer in the background, watchStalls() no longer polls readMedia() or triggers reloadAndPlayOn() (which previously reloaded the entire Chromium WebView every ~30-60s and stole Spotify Connect playback away from NativeEngine).",
     "Added Asynchronous Lookahead Segment Prefetching in SegmentDataSource / CdnItem: prefetches the next 165 KB seektable segment in the background on Dispatchers.IO as soon as the current segment starts playing, eliminating synchronous network stalls on ExoPlayer's loader thread at 10-second segment boundaries.",
     "Disabled redundant SpeakerKeepAlive second AudioTrack when NativeAudio or LocalPlayer is active: prevents opening a second concurrent 48kHz AudioTrack that forced Android's AudioFlinger out of single-track fast-mixer / hardware DSP offload into software resampling.",
@@ -252,7 +252,7 @@ def save_history(history: list[dict]) -> None:
 
 def generate_changelog_markdown(build_entry: dict) -> str:
     lines = [
-        f"# ORPHEON Build {build_entry['version']} ({build_entry['channel'].upper()})",
+        f"# DANYFY Build {build_entry['version']} ({build_entry['channel'].upper()})",
         "",
         f"- **Build ID**: `{build_entry['build_id']}`",
         f"- **Build Timestamp (UTC)**: `{build_entry['timestamp_utc']}`",
@@ -277,7 +277,7 @@ def generate_changelog_markdown(build_entry: dict) -> str:
 
 
 def render_website(history: list[dict]) -> None:
-    """Render the static 'ORPHEON BUILDS' dark/red download website."""
+    """Render the static 'DANYFY BUILDS' dark/red download website."""
     WEBSITE_DIR.mkdir(parents=True, exist_ok=True)
     if not history:
         return
@@ -294,7 +294,7 @@ def render_website(history: list[dict]) -> None:
             benchmark_data = {}
 
     # Write machine-readable manifest
-    src_zips = sorted(WEBSITE_DIR.glob("Orpheon-*-src.zip"), reverse=True)
+    src_zips = sorted(WEBSITE_DIR.glob("DanyFy-*-src.zip"), reverse=True)
     src_meta = None
     if src_zips:
         sz = src_zips[0]
@@ -310,7 +310,7 @@ def render_website(history: list[dict]) -> None:
     (WEBSITE_DIR / "builds.json").write_text(
         json.dumps(
             {
-                "site_name": "ORPHEON BUILDS",
+                "site_name": "DANYFY BUILDS",
                 "generated_at_utc": datetime.now(timezone.utc).isoformat(),
                 "latest": latest,
                 "source": src_meta,
@@ -419,7 +419,7 @@ def render_website(history: list[dict]) -> None:
                 </div>
                 <div class="apk-size-badge">{html.escape(src_meta['size_mb_str'])}</div>
               </div>
-              <p class="apk-desc">Complete clean source tree (Build outputs, local properties, captures, and VCS history excluded) matching Orpheon v{html.escape(latest['version'])} ({html.escape(latest['build_id'])}).</p>
+              <p class="apk-desc">Complete clean source tree (Build outputs, local properties, captures, and VCS history excluded) matching DanyFy v{html.escape(latest['version'])} ({html.escape(latest['build_id'])}).</p>
               <div class="checksum-box">
                 <div class="checksum-label">
                   <span>SHA-256 CHECKSUM</span>
@@ -540,7 +540,7 @@ def render_website(history: list[dict]) -> None:
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ORPHEON BUILDS — High-Performance Android Releases</title>
+  <title>DANYFY BUILDS — High-Performance Android Releases</title>
   <style>
     :root {{
       --bg-black: #050506;
@@ -1196,7 +1196,7 @@ def render_website(history: list[dict]) -> None:
       <div class="brand">
         <div class="brand-mark">O</div>
         <div>
-          <div class="brand-title">ORPHEON BUILDS</div>
+          <div class="brand-title">DANYFY BUILDS</div>
           <div class="brand-subtitle">Automated Android Release &amp; Performance Portal</div>
         </div>
       </div>
@@ -1213,7 +1213,7 @@ def render_website(history: list[dict]) -> None:
       <div class="hero-top">
         <div>
           <div class="version-title">
-            <span>Orpheon v{html.escape(latest['version'])}</span>
+            <span>DanyFy v{html.escape(latest['version'])}</span>
             <span class="channel-badge {channel_badge_class}">{html.escape(latest['channel'].upper())}</span>
           </div>
           <p style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 0.3rem;">
@@ -1301,10 +1301,10 @@ def render_website(history: list[dict]) -> None:
 
     <footer>
       <div>
-        <strong>ORPHEON BUILDS</strong> &bull; Licensed under GPL-3.0 &bull; All third-party notices preserved.
+        <strong>DANYFY BUILDS</strong> &bull; Licensed under GPL-3.0 &bull; All third-party notices preserved.
       </div>
       <div>
-        Package: <code>app.myspoti</code> &bull; Min SDK 26 (Android 8.0) &ndash; Target SDK 36
+        Package: <code>com.danyfy</code> &bull; Min SDK 26 (Android 8.0) &ndash; Target SDK 36
       </div>
     </footer>
   </div>
@@ -1397,7 +1397,7 @@ def package_existing_or_run_build(
             "--console=plain",
         ]
         with build_log_path.open("w", encoding="utf-8") as logf:
-            logf.write(f"=== ORPHEON AUTOMATED BUILD LOG ({build_id}) ===\n")
+            logf.write(f"=== DANYFY AUTOMATED BUILD LOG ({build_id}) ===\n")
             logf.write(f"Command: {' '.join(cmd)}\n\n")
             logf.flush()
             proc = subprocess.run(
@@ -1415,7 +1415,7 @@ def package_existing_or_run_build(
             )
     else:
         build_log_path.write_text(
-            f"=== ORPHEON BUILD LOG ({build_id}) ===\n"
+            f"=== DANYFY BUILD LOG ({build_id}) ===\n"
             f"Timestamp: {now_utc.isoformat()}\n"
             f"Channel: {channel}\n"
             f"Version: {version_str} (versionCode {ver_code})\n"
@@ -1443,7 +1443,7 @@ def package_existing_or_run_build(
         target_path = release_out_dir / target_filename
         shutil.copy2(src_path, target_path)
         shutil.copy2(src_path, WEBSITE_DIR / "DanyFy-universal.apk")
-        shutil.copy2(src_path, WEBSITE_DIR / "Orpheon-universal-rust.apk")
+        shutil.copy2(src_path, WEBSITE_DIR / "DanyFy-universal-rust.apk")
 
         digest = sha256_file(target_path)
         size_bytes = target_path.stat().st_size
@@ -1504,15 +1504,15 @@ def package_existing_or_run_build(
     history.insert(0, build_entry)
     save_history(history)
 
-    print("[6/6] Packaging source archive & updating 'ORPHEON BUILDS' download website...")
+    print("[6/6] Packaging source archive & updating 'DANYFY BUILDS' download website...")
     create_source_archive(version_str)
     render_website(history)
-    print(f"SUCCESS: Published Orpheon v{version_str} ({channel}) -> {WEBSITE_DIR / 'index.html'}")
+    print(f"SUCCESS: Published DanyFy v{version_str} ({channel}) -> {WEBSITE_DIR / 'index.html'}")
     return build_entry
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Orpheon Automated Build & Release Pipeline")
+    parser = argparse.ArgumentParser(description="DanyFy Automated Build & Release Pipeline")
     parser.add_argument(
         "--channel",
         choices=["stable", "experimental"],

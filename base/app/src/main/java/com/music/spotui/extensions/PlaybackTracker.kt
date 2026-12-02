@@ -1,7 +1,7 @@
 package com.music.spotui.extensions
 
-import app.myspoti.extensions.PlaybackEvent
-import app.myspoti.extensions.TrackInfo
+import com.danyfy.extensions.PlaybackEvent
+import com.danyfy.extensions.TrackInfo
 
 /**
  * Turns what the players show, read about once a second, into `playback` events for the

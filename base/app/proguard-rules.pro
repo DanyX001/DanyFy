@@ -1,6 +1,6 @@
 # The Web Player page calls the host through this @JavascriptInterface on WebViews without
 # web message listeners (PlayerChannel.kt).
--keepclassmembers class app.myspoti.host.android.PlayerChannel {
+-keepclassmembers class com.danyfy.host.android.PlayerChannel {
     @android.webkit.JavascriptInterface <methods>;
 }
 # The extension page's bridge (ExtensionPage.kt): the page's script calls it by method name.
@@ -8,8 +8,8 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 # Bundled resources read by name (bridge script, GraphQL operation table).
--keep class app.myspoti.spotify.bridge.BridgeScript { *; }
--keep class app.myspoti.spotify.gql.GqlOps { *; }
+-keep class com.danyfy.spotify.bridge.BridgeScript { *; }
+-keep class com.danyfy.spotify.gql.GqlOps { *; }
 -dontwarn javax.annotation.concurrent.GuardedBy
 -keepclassmembers enum * { *; }
 -keepclassmembers class * implements java.io.Serializable { *; }
@@ -78,11 +78,11 @@
 
 # Extensions: a Spotify call's result is turned into JSON from the API models' own field names
 # (SpotifyDispatcher reads them by reflection), and the sandbox loads prelude.js from its jar.
--keepclassmembers class app.myspoti.api.** { <fields>; }
--keep class app.myspoti.extensions.** { *; }
+-keepclassmembers class com.danyfy.api.** { <fields>; }
+-keep class com.danyfy.extensions.** { *; }
 # The metadata catalog loads its scripts (metadata/*.js) from its jar, by the package of its classes.
--keep class app.myspoti.catalog.ScriptProvider
--keep class app.myspoti.catalog.ScriptEngine
+-keep class com.danyfy.catalog.ScriptProvider
+-keep class com.danyfy.catalog.ScriptEngine
 
 # The relay's Cronet (before Android 14): CronetProvider finds the Play services provider by its
 # class name, and zstd's decoder is reached from its native library by JNI.
@@ -95,6 +95,6 @@
 # the first analysis aborted the process (native crash, dev 3135, the first minified build with it).
 -keep class ai.onnxruntime.** { *; }
 
-# Orpheon Native Rust Audio & DSP Engine (liborpheon_rust.so) JNI bridges.
+# DanyFy Native Rust Audio & DSP Engine (libdanyfy_rust.so) JNI bridges.
 -keep class com.music.spotui.rust.** { *; }
--keep class app.myspoti.engine.android.OrpheonRustBridge { *; }
+-keep class com.danyfy.engine.android.DanyFyRustBridge { *; }

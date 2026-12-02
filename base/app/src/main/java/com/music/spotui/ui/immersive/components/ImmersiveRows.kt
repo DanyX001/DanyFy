@@ -1,6 +1,6 @@
 /*
  * Adapted from BitChord (https://github.com/kushagrasinghx/BitChord), GPL-3.0-or-later,
- * sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/components/Common.kt at edc1e6f. Modified for Myspoti, 2026-10.
+ * sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/components/Common.kt at edc1e6f. Modified for DanyFy, 2026-10.
  */
 package com.music.spotui.ui.immersive.components
 
@@ -42,7 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.myspoti.engine.R
+import com.danyfy.engine.R
 import com.music.spotui.data.entity.SongsModel
 import com.music.spotui.data.offline.OfflineStatus
 import com.music.spotui.ui.components.DownloadBadge

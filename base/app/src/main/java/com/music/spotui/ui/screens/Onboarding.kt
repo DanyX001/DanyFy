@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 package com.music.spotui.ui.screens
 
-import app.myspoti.api.account.AccountProviders
+import com.danyfy.api.account.AccountProviders
 
 /** What the main activity puts on screen. */
 enum class Entry {

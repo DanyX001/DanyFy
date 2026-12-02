@@ -5,7 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
-import app.myspoti.engine.BuildConfig
+import com.danyfy.engine.BuildConfig
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -171,7 +171,7 @@ class AppUpdaterTest {
         AppUpdater.StatusReceiver().onReceive(app, successIntent)
         val firstLaunch = shadowOf(app).nextStartedActivity
         assertNotNull("STATUS_SUCCESS should dispatch relaunch intent", firstLaunch)
-        assertEquals("app.myspoti.MainActivity", firstLaunch!!.component?.className)
+        assertEquals("com.danyfy.MainActivity", firstLaunch!!.component?.className)
 
         AppUpdater.UpdateRestartReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
         assertNull("duplicate UpdateRestartReceiver must not launch twice", shadowOf(app).nextStartedActivity)
@@ -184,7 +184,7 @@ class AppUpdaterTest {
 
         val launched = shadowOf(app).nextStartedActivity
         assertNotNull("UpdateRestartReceiver should relaunch MainActivity after replacement", launched)
-        assertEquals("app.myspoti.MainActivity", launched!!.component?.className)
+        assertEquals("com.danyfy.MainActivity", launched!!.component?.className)
 
         val prefs = app.getSharedPreferences("app_updater", Context.MODE_PRIVATE)
         assertFalse(

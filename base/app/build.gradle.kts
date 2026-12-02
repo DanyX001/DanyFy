@@ -22,11 +22,11 @@ val RELEASE_ABIS = listOf("arm64-v8a", "armeabi-v7a")
 val ABI_NAMES = mapOf("arm64-v8a" to "ARMv8", "armeabi-v7a" to "ARMv7")
 /**
  * The first word of a release's APK names (UpdateChecker reads it from BuildConfig.APK_NAME). It
- * follows the app id: Myspoti's own releases (app.myspoti, app.myspoti.stable) are "Myspoti-...",
+ * follows the app id: DanyFy's own releases (com.danyfy, com.danyfy.stable) are "DanyFy-...",
  * so their update check, which installs only its own package, opens the release page for these
  * instead of trying an APK it cannot install over itself.
  */
-val APK_NAME = "Orpheon"
+val APK_NAME = "DanyFy"
 
 // Track monotonic versionCode via version.properties (configuration-cache safe via providers.fileContents)
 // so every local app build receives a strictly higher versionCode & versionName than the previous build.
@@ -45,19 +45,19 @@ android {
             all { it.systemProperty("roborazzi.test.record", "true") }
         }
     }
-    namespace = "app.myspoti.engine"
+    namespace = "com.danyfy.engine"
     compileSdk = 37
 
-    // Two channels that install side by side: betas ("2.0.0-beta.3") stay "app.orpheon.beta",
-    // signed with the first key, as "Orpheon Beta"; releases are "app.orpheon",
-    // signed with their own key, as "Orpheon". (Provisional ids: the rename from Myspoti.)
+    // Two channels that install side by side: betas ("2.0.0-beta.3") stay "com.danyfy.beta",
+    // signed with the first key, as "DanyFy Beta"; releases are "com.danyfy",
+    // signed with their own key, as "DanyFy". (Provisional ids: the rename from DanyFy.)
     // Local builds (no version given) are on the beta side, like the phone test builds.
     val version = resolvedVersionName
     // "-beta" as in UpdateChecker.isBeta, one predicate for the app id, the label and the log stripping.
     val beta = findProperty("appVersionName") == null || version.contains("-beta")
     defaultConfig {
-        applicationId = if (automixLab) "app.myspoti.automixlab" else if (beta) "app.orpheon.beta" else "app.orpheon"
-        manifestPlaceholders["appLabel"] = if (automixLab) "Myspoti Mix Lab" else "DanyFy"
+        applicationId = if (automixLab) "com.danyfy.automixlab" else if (beta) "com.danyfy.beta" else "com.danyfy"
+        manifestPlaceholders["appLabel"] = if (automixLab) "DanyFy Mix Lab" else "DanyFy"
         // The adb command line (com.music.spotui.cli): betas and debug builds only.
         manifestPlaceholders["cliEnabled"] = beta.toString()
         minSdk = 29
@@ -68,7 +68,7 @@ android {
         // GitHub "owner/repo" whose releases the app checks for updates; empty = off
         // (local builds). CI sets it to the repository it builds.
         // Not in the dev and Mix Lab builds (below): no release carries their app id.
-        buildConfigField("String", "UPDATE_REPO", "\"${if (automixLab) "" else (findProperty("updateRepo") as String?) ?: System.getenv("MYSPOTI_UPDATE_REPO") ?: "DanyX001/DanyFy"}\"")
+        buildConfigField("String", "UPDATE_REPO", "\"${if (automixLab) "" else (findProperty("updateRepo") as String?) ?: System.getenv("DANYFY_UPDATE_REPO") ?: "DanyX001/DanyFy"}\"")
         buildConfigField("String", "APK_NAME", "\"$APK_NAME\"")
         // -Pabis=arm64-v8a: one APK for one phone (the test builds). Without it, the ABI splits below.
         (findProperty("abis") as String?)?.let { ndk { abiFilters += it.split(",") } }
@@ -82,20 +82,20 @@ android {
     }
 
     // Release key from the CI secrets (env), else keystore/keystore.properties.
-    val envStore = System.getenv("MYSPOTI_KEYSTORE")
+    val envStore = System.getenv("DANYFY_KEYSTORE")
     val hasReleaseKey = envStore != null || keystorePropertiesFile.exists()
     // A stable release (a version without "-beta", given by CI) is never signed with the debug key:
     // without the release key the build stops. Local builds (no version) and -PoverDev are not stable releases.
     val stableRelease = !beta && findProperty("overDev") == null
     if (stableRelease && !hasReleaseKey && gradle.startParameter.taskNames.any { Regex("(assemble|bundle|package|install)Release").containsMatchIn(it) })
-        throw GradleException("A stable release needs the release key: set MYSPOTI_KEYSTORE (CI) or add keystore/keystore.properties.")
+        throw GradleException("A stable release needs the release key: set DANYFY_KEYSTORE (CI) or add keystore/keystore.properties.")
     signingConfigs {
         create("release") {
             if (envStore != null) {
                 storeFile = file(envStore)
-                storePassword = System.getenv("MYSPOTI_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("MYSPOTI_KEY_ALIAS")
-                keyPassword = System.getenv("MYSPOTI_KEY_PASSWORD")
+                storePassword = System.getenv("DANYFY_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("DANYFY_KEY_ALIAS")
+                keyPassword = System.getenv("DANYFY_KEY_PASSWORD")
             } else if (keystorePropertiesFile.exists()) {
                 storeFile = rootProject.file("keystore/${keystoreProperties.getProperty("storeFile")}")
                 storePassword = keystoreProperties.getProperty("storePassword")
@@ -109,7 +109,7 @@ android {
         debug {
             // Installs next to the release apps (own data, own sign-in).
             if (!automixLab) applicationIdSuffix = ".dev"
-            manifestPlaceholders["appLabel"] = if (automixLab) "Myspoti Mix Lab" else "DanyFy"
+            manifestPlaceholders["appLabel"] = if (automixLab) "DanyFy Mix Lab" else "DanyFy"
             manifestPlaceholders["cliEnabled"] = "true"
             buildConfigField("String", "UPDATE_REPO", "\"\"")
         }
@@ -137,7 +137,7 @@ android {
         }
     }
     // One build, every APK a release carries (named by collectApks below): one per ABI, and the
-    // universal one (both ABIs). x86 is left out: no phone or TV Myspoti targets runs it.
+    // universal one (both ABIs). x86 is left out: no phone or TV DanyFy targets runs it.
     splits {
         abi {
             isEnable = findProperty("abis") == null
@@ -179,7 +179,7 @@ dependencies {
     implementation("sh.calvin.reorderable:reorderable:3.1.0")
     // Jam: scan the invite QR code (Google code scanner, no camera permission).
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
-    // Myspoti TV: the support links as QR codes (Apache-2.0), the encoder alone.
+    // DanyFy TV: the support links as QR codes (Apache-2.0), the encoder alone.
     implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
     // Virtual time for the tests of timed coroutines (graces, timeouts): no real waits.
@@ -254,10 +254,10 @@ dependencies {
 }
 /**
  * `./gradlew :app:collectApks` after assembleRelease: the APKs under clear names in
- * build/release-apks/: Orpheon-2.4.0-ARMv8.apk (64-bit phones, almost all of them),
- * Orpheon-2.4.0-ARMv7.apk (32-bit), Orpheon-2.4.0-universal.apk (both) and Orpheon-2.4.0-TV.apk
+ * build/release-apks/: DanyFy-2.4.0-ARMv8.apk (64-bit phones, almost all of them),
+ * DanyFy-2.4.0-ARMv7.apk (32-bit), DanyFy-2.4.0-universal.apk (both) and DanyFy-2.4.0-TV.apk
  * (Android TV: the universal APK, since many TVs run 32-bit apps on a 64-bit chip). Betas are
- * Orpheon-Beta-..., the optimised dev builds Orpheon-dev-...
+ * DanyFy-Beta-..., the optimised dev builds DanyFy-dev-...
  */
 tasks.register("collectApks") {
     mustRunAfter("assembleRelease")

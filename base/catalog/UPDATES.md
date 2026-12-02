@@ -15,7 +15,7 @@ come from the app (`ScriptSpec`, `ScriptEngine`), so a new host needs a new vers
 About 45 s after it starts, then whenever it is due: a day after the last answer, sooner after a failure to reach
 the set (an hour, then twice as long each time, a day at most). Never with the app's data saver on, nor on a metered
 network where Android restricts background data. A set kept is used from the next search on. `catalog.update`
-(`tools/myspoti-cli`, debug and beta builds) looks at once, `catalog.status` says what is in use.
+(`tools/danyfy-cli`, debug and beta builds) looks at once, `catalog.status` says what is in use.
 
 A downloaded script that fails by itself (an error it throws, an answer that is not one) is set aside for the
 bundled script of that provider until the app restarts, and the call is asked again of the bundled one; one that
@@ -24,7 +24,7 @@ down for that call and the next one in the user's order answers.
 
 ## Publish
 
-1. Edit the scripts in a working folder (or start from `src/main/resources/app/myspoti/catalog/metadata/`).
+1. Edit the scripts in a working folder (or start from `src/main/resources/com/danyfy/catalog/metadata/`).
 2. Pick a `version` higher than the last published one.
 3. Sign (the private key is kept outside the repository and must never be committed):
 
@@ -42,13 +42,13 @@ A debug build fetches the scripts from another address when told to, and only a 
 the phone's own loopback address only (`http://localhost:<port>/` or `http://127.0.0.1:<port>/`); the signature is
 checked the same. With the debug build on the phone, from `base/catalog`:
 
-    python3 tools/sign_scripts.py src/main/resources/app/myspoti/catalog/metadata <publish folder> 2 <private key.pem>
+    python3 tools/sign_scripts.py src/main/resources/com/danyfy/catalog/metadata <publish folder> 2 <private key.pem>
     python3 -m http.server 8000 --bind 127.0.0.1 --directory <publish folder>     # in another terminal
     adb -s <serial> reverse tcp:8000 tcp:8000
-    ../../tools/myspoti-cli catalog.source http://localhost:8000/
-    ../../tools/myspoti-cli catalog.update      # result: Updated(version=2)
-    ../../tools/myspoti-cli catalog.status      # version 2, source cached, each script "downloaded"
-    ../../tools/myspoti-cli catalog.source default
+    ../../tools/danyfy-cli catalog.source http://localhost:8000/
+    ../../tools/danyfy-cli catalog.update      # result: Updated(version=2)
+    ../../tools/danyfy-cli catalog.status      # version 2, source cached, each script "downloaded"
+    ../../tools/danyfy-cli catalog.source default
     adb -s <serial> reverse --remove tcp:8000
 
 The same path on the computer, against the app's own key: `CATALOG_PUBLISHED_DIR=<publish folder> ../gradlew -p ..

@@ -3,15 +3,15 @@ package com.music.spotui.automix
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
-import app.myspoti.automix.segue.Clock
-import app.myspoti.automix.segue.KnotForm
-import app.myspoti.automix.segue.LaneSide
-import app.myspoti.automix.segue.PulseState
-import app.myspoti.automix.segue.SegueFormat
-import app.myspoti.automix.segue.SeguePlan
-import app.myspoti.automix.segue.SegueUnit
-import app.myspoti.automix.segue.Target
-import app.myspoti.automix.segue.UnitKind
+import com.danyfy.automix.segue.Clock
+import com.danyfy.automix.segue.KnotForm
+import com.danyfy.automix.segue.LaneSide
+import com.danyfy.automix.segue.PulseState
+import com.danyfy.automix.segue.SegueFormat
+import com.danyfy.automix.segue.SeguePlan
+import com.danyfy.automix.segue.SegueUnit
+import com.danyfy.automix.segue.Target
+import com.danyfy.automix.segue.UnitKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

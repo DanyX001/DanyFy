@@ -155,7 +155,7 @@
 
     <!-- GitHub: discovery, ratings, reports -->
     <string name="extensions_github_title">Na GitHubie</string>
-    <string name="extensions_github_note">Publiczne repozytoria z tematem myspoti-extension, niesprawdzone: każde jest na odpowiedzialność swojego autora.</string>
+    <string name="extensions_github_note">Publiczne repozytoria z tematem danyfy-extension, niesprawdzone: każde jest na odpowiedzialność swojego autora.</string>
     <string name="extensions_show_all">Pokaż wszystkie (ukryte: %1$d)</string>
     <string name="extensions_show_less">Ukryj zablokowane, zgłoszone, nisko oceniane i porzucone</string>
     <string name="extension_rating">★ %1$s · głosy: %2$d</string>

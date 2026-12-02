@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "orpheon_rust"
+name = "danyfy_rust"
 version = "1.0.0"

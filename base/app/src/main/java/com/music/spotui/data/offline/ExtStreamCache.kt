@@ -102,7 +102,7 @@ object ExtStreamCache {
      * be two files (a 24-bit master one day, a 16-bit copy the next), which the cache, keyed by the
      * song, cannot tell apart.
      */
-    internal fun identity(s: app.myspoti.extensions.AudioStream): String = listOf(
+    internal fun identity(s: com.danyfy.extensions.AudioStream): String = listOf(
         s.providerId, s.source, s.codec, s.bitDepth, s.sampleRate, s.mimeType, s.durationMs, s.transform?.let { it::class.simpleName },
     ).joinToString("|")
 
@@ -116,7 +116,7 @@ object ExtStreamCache {
      * cache holds for the song (or the cache's is not known), the song's cached bytes go before it is
      * read. Returns whether it was dropped.
      */
-    fun answered(context: Context, trackId: String, stream: app.myspoti.extensions.AudioStream): Boolean {
+    fun answered(context: Context, trackId: String, stream: com.danyfy.extensions.AudioStream): Boolean {
         if (trackId.isBlank()) return false
         val prefs = context.getSharedPreferences(IDENTITIES, Context.MODE_PRIVATE)
         val now = identity(stream)
@@ -126,7 +126,7 @@ object ExtStreamCache {
         if (prefs.all.size >= IDENTITIES_MAX) edit.clear()
         edit.putString(trackId, now).apply()
         runCatching { SongPlayer.mediaCache(context.applicationContext).removeResource(key(trackId)) }
-        if (before != null) app.myspoti.host.android.Logbook.log("stream: $trackId is another file than the one cached, the cache of the song dropped")
+        if (before != null) com.danyfy.host.android.Logbook.log("stream: $trackId is another file than the one cached, the cache of the song dropped")
         return true
     }
 

@@ -27,13 +27,13 @@ function parseToggle(val, fallback) {
 }
 
 function readConfig() {
-  var enabled = parseToggle(myspoti.settings.get('enabled'), true);
-  var mode = myspoti.settings.get('mode') || 'rhythm_hybrid';
-  var rhythmLock = parseToggle(myspoti.settings.get('rhythm_lock'), true);
-  var intensity = myspoti.settings.get('intensity') || 'medium';
-  var sensitivity = myspoti.settings.get('sensitivity') || 'normal';
-  var motor = myspoti.settings.get('motor') || 'auto';
-  var channel = myspoti.settings.get('channel') || 'alarm';
+  var enabled = parseToggle(danyfy.settings.get('enabled'), true);
+  var mode = danyfy.settings.get('mode') || 'rhythm_hybrid';
+  var rhythmLock = parseToggle(danyfy.settings.get('rhythm_lock'), true);
+  var intensity = danyfy.settings.get('intensity') || 'medium';
+  var sensitivity = danyfy.settings.get('sensitivity') || 'normal';
+  var motor = danyfy.settings.get('motor') || 'auto';
+  var channel = danyfy.settings.get('channel') || 'alarm';
   return {
     enabled: enabled,
     mode: String(mode),
@@ -54,7 +54,7 @@ function readRealBpm(track) {
 
 function safeCurrentTrack() {
   try {
-    return myspoti.player.current();
+    return danyfy.player.current();
   } catch (e) {
     return null;
   }
@@ -66,8 +66,8 @@ function trackKeyOf(track) {
 }
 
 function syncEngine(track) {
-  if (typeof myspoti.haptics !== 'object') {
-    myspoti.log('myspoti.haptics API unavailable — install updated DanyFy APK');
+  if (typeof danyfy.haptics !== 'object') {
+    danyfy.log('danyfy.haptics API unavailable — install updated DanyFy APK');
     return null;
   }
   var cfg = readConfig();
@@ -86,13 +86,13 @@ function syncEngine(track) {
   if (bpm !== undefined) {
     payload.bpm = bpm;
   }
-  return myspoti.haptics.configure(payload);
+  return danyfy.haptics.configure(payload);
 }
 
 // Initialize immediately on extension load (without spurious boot vibration)
 var bootState = syncEngine(null);
 if (bootState && bootState.channel) {
-  myspoti.log(
+  danyfy.log(
     'init v1.1.0: mode=' + bootState.mode +
     ' lock=' + bootState.rhythmLock +
     ' vibr=' + bootState.hasVibrator +
@@ -103,13 +103,13 @@ if (bootState && bootState.channel) {
 }
 
 // React to track changes cleanly without random pulse spam
-myspoti.on('track', function (ev) {
+danyfy.on('track', function (ev) {
   var t = ev && ev.track ? ev.track : ev;
   syncEngine(t);
 });
 
 // React to playback transitions only (skip periodic 'progress' events so timers stay steady)
-myspoti.on('playback', function (ev) {
+danyfy.on('playback', function (ev) {
   if (!ev) return;
   var t = ev.track || null;
   var key = trackKeyOf(t);
@@ -120,26 +120,26 @@ myspoti.on('playback', function (ev) {
 });
 
 // React to settings changes & explicit test button only
-myspoti.on('setting', function (ev) {
+danyfy.on('setting', function (ev) {
   if (!ev) return;
   syncEngine(null);
   if (ev.key === 'test_pattern' && ev.pressed) {
-    if (typeof myspoti.haptics !== 'object') {
-      myspoti.notify('Update DanyFy APK to enable Beat Haptics');
+    if (typeof danyfy.haptics !== 'object') {
+      danyfy.notify('Update DanyFy APK to enable Beat Haptics');
       return;
     }
-    var st = myspoti.haptics.test();
+    var st = danyfy.haptics.test();
     if (st && st.hasVibrator === false) {
-      myspoti.notify('No vibration motor detected on this device');
+      danyfy.notify('No vibration motor detected on this device');
     } else {
-      myspoti.notify('Playing Bass + Vocal test pattern...');
+      danyfy.notify('Playing Bass + Vocal test pattern...');
     }
   }
 });
 
-myspoti.provide('status', function () {
+danyfy.provide('status', function () {
   var cfg = readConfig();
-  var st = (typeof myspoti.haptics === 'object') ? myspoti.haptics.state() : null;
+  var st = (typeof danyfy.haptics === 'object') ? danyfy.haptics.state() : null;
   if (st && st.hasVibrator === false) {
     return { live: false, detail: 'No vibrator hardware detected' };
   }

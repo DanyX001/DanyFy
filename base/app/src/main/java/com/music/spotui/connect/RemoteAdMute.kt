@@ -1,9 +1,9 @@
 package com.music.spotui.connect
 
-import app.myspoti.host.android.Logbook
-import app.myspoti.host.android.MyspotiRuntime
-import app.myspoti.spotify.AccountPlan
-import app.myspoti.spotify.bridge.AdBlock
+import com.danyfy.host.android.Logbook
+import com.danyfy.host.android.DanyFyRuntime
+import com.danyfy.spotify.AccountPlan
+import com.danyfy.spotify.bridge.AdBlock
 import androidx.compose.runtime.snapshotFlow
 import com.music.spotui.di.Graph
 import com.music.spotui.di.SongPlayer
@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
  *
  * What an ad muter does with a desktop client is done here with the device's volume, through
  * the same Connect volume command as the player's volume bar: set to 0 when an ad comes on the
- * device picked in Myspoti, and the level it had set back once the break is over. Nothing is
+ * device picked in DanyFy, and the level it had set back once the break is over. Nothing is
  * skipped and no event is sent: the ad plays to its end, unheard.
  *
  * Guards: the user's own volume change during the break ends the mute (their level stands); a
@@ -50,7 +50,7 @@ object RemoteAdMute {
     internal object Rules {
         /**
          * Whether the ad now on is muted: an [ad] on the device that plays ([elsewhere], [activeId]),
-         * which is the one picked in Myspoti ([chosenId]), with a [level] above 0 (a device with a
+         * which is the one picked in DanyFy ([chosenId]), with a [level] above 0 (a device with a
          * fixed volume reports none, or a negative one), outside a Jam joined as a member, and not
          * a device whose muted ad never ended ([setAside]).
          */
@@ -104,13 +104,13 @@ object RemoteAdMute {
         }
         scope.launch {
             // The engine may start after the player is attached.
-            while (!MyspotiRuntime.isStarted) delay(1_000)
-            val player = MyspotiRuntime.spotify.player
+            while (!DanyFyRuntime.isStarted) delay(1_000)
+            val player = DanyFyRuntime.spotify.player
             val remoteFlow = snapshotFlow { SongPlayer.activeDevice.value?.id to SongPlayer.chosenRemoteId }
             // The blocker follows the device that plays (the page's Connect status, the device the
             // app knows as playing, the one picked or controlled here, a Jam joined), whatever the ads do.
             launch {
-                combine(player.playsElsewhere, remoteFlow, MyspotiRuntime.api.jam.session) { elsewhere, (activeId, chosenId), jam ->
+                combine(player.playsElsewhere, remoteFlow, DanyFyRuntime.api.jam.session) { elsewhere, (activeId, chosenId), jam ->
                     AdBlock.activeFor(elsewhere, activeId, chosenId, jamMember = jam?.isHost == false)
                 }.distinctUntilChanged().collect { on ->
                     AdBlock.setActive(on)
@@ -144,19 +144,19 @@ object RemoteAdMute {
         if (current != null && (current.volume != null || SongPlayer.knownRemoteVolume(current.id) != null)) {
             return current
         }
-        runCatching { MyspotiRuntime.api.devices.refresh() }
+        runCatching { DanyFyRuntime.api.devices.refresh() }
         return SongPlayer.activeRemoteMuteTarget()
     }
 
     private suspend fun resolveActiveDeviceId(): String? {
         SongPlayer.activeConnectDeviceId()?.let { return it }
-        runCatching { MyspotiRuntime.api.devices.refresh() }
+        runCatching { DanyFyRuntime.api.devices.refresh() }
         return SongPlayer.activeConnectDeviceId()
     }
 
     private suspend fun sendConnectMuteVolume(deviceId: String, level: Double): Boolean {
         if (SongPlayer.setConnectVolumeForAdMute(deviceId, level)) return true
-        return runCatching { MyspotiRuntime.api.player.setVolume(level) }.isSuccess
+        return runCatching { DanyFyRuntime.api.player.setVolume(level) }.isSuccess
     }
 
     private suspend fun onChange(ad: Boolean, elsewhere: Boolean) {
@@ -182,7 +182,7 @@ object RemoteAdMute {
         if (!ad || !elsewhere) return
         val active = resolveActiveTarget() ?: return
         val level = Rules.levelOf(active.volume, SongPlayer.knownRemoteVolume(active.id))
-        val jamMember = MyspotiRuntime.api.jam.session.value?.isHost == false
+        val jamMember = DanyFyRuntime.api.jam.session.value?.isHost == false
         if (!Rules.mutes(ad, elsewhere, active.id, SongPlayer.chosenRemoteId, level, jamMember, setAside)) return
         val m = Muted(active.id, level!!, System.currentTimeMillis())
         muted = m

@@ -3,7 +3,7 @@ package com.music.spotui.data.preferences
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import app.myspoti.api.account.AccountProviders
+import com.danyfy.api.account.AccountProviders
 
 /**
  * "Music account": the account provider the listen sync, the account's library and the first metadata

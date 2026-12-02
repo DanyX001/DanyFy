@@ -1,15 +1,15 @@
 {
   "id": "io.danyfy.applecanvas",
   "name": "Apple Music Canvas",
-  "version": "1.0.4",
-  "versionCode": 5,
+  "version": "1.0.5",
+  "versionCode": 6,
   "apiVersion": 1,
   "author": "DanyFy Visuals Lab",
   "description": "Displays Apple Music animated Motion Artwork on Classic and Immersive players whenever Spotify Canvas is unavailable.",
   "icon": "icon.png",
   "category": "look",
   "tags": ["canvas", "apple-music", "motion", "video", "visuals"],
-  "changelog": "v1.0.4: Tunes Balanced/Saver/High HLS stream bitrates (<=1.6 Mbps in Balanced, ~2.1 MB vs ~5-19 MB) so loops play smoothly without 4G buffering stutters.",
+  "changelog": "v1.0.5: Migrated extension runtime API calls to danyfy.* alongside balanced HLS Motion Artwork streaming.",
   "welcome": {
     "message": "Apple Music Canvas is active! Animated album visuals will play automatically in Classic and Immersive modes when available on Apple Music.",
     "steps": [

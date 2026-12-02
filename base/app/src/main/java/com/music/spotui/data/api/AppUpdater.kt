@@ -20,8 +20,8 @@ import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import app.myspoti.engine.BuildConfig
-import app.myspoti.engine.R
+import com.danyfy.engine.BuildConfig
+import com.danyfy.engine.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +47,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * When confirmation arrives while the user is in another app, [state] holds
  * [State.ReadyToInstall] (plus a notification) and automatically presents the
- * confirmation sheet once the user returns to Myspoti/DanyFy. On completion,
+ * confirmation sheet once the user returns to DanyFy/DanyFy. On completion,
  * [UpdateRestartReceiver] / [StatusReceiver] relaunches the updated app instead of
  * leaving it closed.
  */
@@ -67,7 +67,7 @@ object AppUpdater {
             val confirmIntent: Intent,
             val autoLaunched: Boolean = false,
         ) : State
-        /** Android needs "Install unknown apps" allowed for Myspoti first. */
+        /** Android needs "Install unknown apps" allowed for DanyFy first. */
         data object NeedsPermission : State
         /**
          * [onlyByHand]: Android refused the APK over the installed app (signed with another key,
@@ -84,7 +84,7 @@ object AppUpdater {
         private set
 
     private const val TAG = "AppUpdater"
-    private const val ACTION = "app.myspoti.UPDATE_STATUS"
+    private const val ACTION = "com.danyfy.UPDATE_STATUS"
     private const val PREFS_UPDATER = "app_updater"
     private const val KEY_PENDING_VERSION = "pending_update_version"
     private const val KEY_PENDING_AT_MS = "pending_update_at_ms"
@@ -176,7 +176,7 @@ object AppUpdater {
     /** Android lets this app install packages (the "Install unknown apps" switch). */
     fun canInstall(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
 
-    /** The system page with Myspoti's "Install unknown apps" switch. */
+    /** The system page with DanyFy's "Install unknown apps" switch. */
     fun openInstallSettings(context: Context) {
         context.startActivity(
             Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
@@ -281,7 +281,7 @@ object AppUpdater {
 
     private fun apkFile(context: Context, version: String): File {
         val safeVersion = version.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        return File(updatesDir(context), "myspoti-$safeVersion.apk")
+        return File(updatesDir(context), "danyfy-$safeVersion.apk")
     }
 
     private fun isValidApk(file: File): Boolean {
@@ -361,7 +361,7 @@ object AppUpdater {
         var committed = false
         try {
             installer.openSession(id).use { session ->
-                session.openWrite("myspoti.apk", 0, apk.length()).use { out ->
+                session.openWrite("danyfy.apk", 0, apk.length()).use { out ->
                     apk.inputStream().use { it.copyTo(out) }
                     session.fsync(out)
                 }
@@ -525,7 +525,7 @@ object AppUpdater {
         )
         val displayVersion = version.ifBlank { "" }.trim()
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.msp_ic_notification)
+            .setSmallIcon(R.drawable.df_ic_notification)
             .setContentTitle(context.getString(R.string.update_ready_notify_title, displayVersion).trim())
             .setContentText(context.getString(R.string.update_ready_notify_body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -553,7 +553,7 @@ object AppUpdater {
         )
         val displayVersion = version.ifBlank { "" }.trim()
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.msp_ic_notification)
+            .setSmallIcon(R.drawable.df_ic_notification)
             .setContentTitle(context.getString(R.string.update_restarted_notify_title, displayVersion).trim())
             .setContentText(context.getString(R.string.update_restarted_notify_body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)

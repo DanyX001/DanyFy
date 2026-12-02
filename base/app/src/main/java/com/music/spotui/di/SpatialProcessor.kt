@@ -4,7 +4,7 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
-import com.music.spotui.rust.OrpheonRustAudio
+import com.music.spotui.rust.DanyFyRustAudio
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -39,7 +39,7 @@ class SpatialProcessor(private val source: () -> Float? = { Spatial.current }) :
     private var width = 1f
     private var limiterGain = 1f
     private var release = 0f
-    private var rustHandle: Long = if (OrpheonRustAudio.available) OrpheonRustAudio.nativeSpatialCreate() else 0L
+    private var rustHandle: Long = if (DanyFyRustAudio.available) DanyFyRustAudio.nativeSpatialCreate() else 0L
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         val enc = inputAudioFormat.encoding
@@ -48,8 +48,8 @@ class SpatialProcessor(private val source: () -> Float? = { Spatial.current }) :
         float = enc == C.ENCODING_PCM_FLOAT
         // Back up in about 200 ms once a peak has passed.
         release = 1f - exp(-1f / (0.2f * inputAudioFormat.sampleRate))
-        if (OrpheonRustAudio.available && rustHandle == 0L) rustHandle = OrpheonRustAudio.nativeSpatialCreate()
-        if (rustHandle != 0L) OrpheonRustAudio.nativeSpatialConfigure(rustHandle, inputAudioFormat.sampleRate, float)
+        if (DanyFyRustAudio.available && rustHandle == 0L) rustHandle = DanyFyRustAudio.nativeSpatialCreate()
+        if (rustHandle != 0L) DanyFyRustAudio.nativeSpatialConfigure(rustHandle, inputAudioFormat.sampleRate, float)
         return inputAudioFormat
     }
 
@@ -57,14 +57,14 @@ class SpatialProcessor(private val source: () -> Float? = { Spatial.current }) :
         // A new stream (or a seek) starts at the width, not gliding to it.
         width = target()
         limiterGain = 1f
-        if (rustHandle != 0L) OrpheonRustAudio.nativeSpatialFlush(rustHandle, width)
+        if (rustHandle != 0L) DanyFyRustAudio.nativeSpatialFlush(rustHandle, width)
     }
 
     override fun onReset() {
         width = 1f; limiterGain = 1f
         if (rustHandle != 0L) {
-            OrpheonRustAudio.nativeSpatialReset(rustHandle)
-            OrpheonRustAudio.nativeSpatialDestroy(rustHandle)
+            DanyFyRustAudio.nativeSpatialReset(rustHandle)
+            DanyFyRustAudio.nativeSpatialDestroy(rustHandle)
             rustHandle = 0L
         }
     }
@@ -79,7 +79,7 @@ class SpatialProcessor(private val source: () -> Float? = { Spatial.current }) :
         if (frames == 0) return
         if (rustHandle != 0L && inputBuffer.isDirect) {
             val out = replaceOutputBuffer(frames * frameBytes)
-            if (out.isDirect && OrpheonRustAudio.nativeSpatialProcessDirect(
+            if (out.isDirect && DanyFyRustAudio.nativeSpatialProcessDirect(
                     rustHandle,
                     inputBuffer,
                     inputBuffer.position(),

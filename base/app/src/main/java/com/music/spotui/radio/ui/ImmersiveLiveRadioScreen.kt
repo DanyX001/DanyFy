@@ -17,7 +17,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import app.myspoti.engine.R
+import com.danyfy.engine.R
 import com.music.spotui.radio.RadioFavoritesStore
 import com.music.spotui.radio.RadioPlayer
 import com.music.spotui.radio.RadioStation

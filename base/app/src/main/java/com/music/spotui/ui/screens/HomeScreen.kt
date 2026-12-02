@@ -67,7 +67,7 @@ import androidx.navigation.NavController
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.bumptech.glide.integration.compose.placeholder
-import app.myspoti.engine.R
+import com.danyfy.engine.R
 import com.music.spotui.data.api.Response
 import com.music.spotui.data.entity.HomeFeedModel
 import com.music.spotui.data.entity.HomeItem
@@ -206,7 +206,7 @@ fun HomeFeedContent(navController: NavController, feed: HomeFeedModel, facet: St
             HomeFeedSection(navController, carousels[i])
         }
         // Sections from extensions (home.sections), after Spotify's own, each under its extension's name.
-        item { com.music.spotui.extensions.ExtensionBlocks(app.myspoti.extensions.Hook.HOME, app.myspoti.extensions.Surface.HOME, "{}") }
+        item { com.music.spotui.extensions.ExtensionBlocks(com.danyfy.extensions.Hook.HOME, com.danyfy.extensions.Surface.HOME, "{}") }
     }
 }
 

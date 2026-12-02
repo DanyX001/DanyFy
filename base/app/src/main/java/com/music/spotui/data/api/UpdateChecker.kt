@@ -1,7 +1,7 @@
 package com.music.spotui.data.api
 
 import android.content.Context
-import app.myspoti.engine.BuildConfig
+import com.danyfy.engine.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -132,7 +132,7 @@ object UpdateChecker {
         } else {
             // Stable builds follow "latest", which never includes pre-releases. A beta build
             // reads the list: the newest beta, compared with [isNewer].
-            // Both channels read the list: the repository also carries Myspoti's releases (2.x, whose
+            // Both channels read the list: the repository also carries DanyFy's releases (2.x, whose
             // "latest" is one of them), never this app's.
             val bust = if (force) "&_=${System.currentTimeMillis()}" else ""
             val url = "https://api.github.com/repos/$repo/releases?per_page=20$bust"
@@ -150,7 +150,7 @@ object UpdateChecker {
     /**
      * The newest release of this app and channel in [releases] (GitHub's list): a stable build takes
      * releases, a beta pre-releases, and only those that carry this app's APK for this phone. The
-     * repository also holds Myspoti's releases (2.x, numbered above this app's 1.x, with Myspoti APKs
+     * repository also holds DanyFy's releases (2.x, numbered above this app's 1.x, with DanyFy APKs
      * this app cannot install): read as this app's, they were offered as updates opening their page.
      */
     internal fun newest(releases: List<JSONObject>, beta: Boolean = isBeta, abis: List<String> = deviceAbis, name: String = BuildConfig.APK_NAME): Release? =
@@ -183,7 +183,7 @@ object UpdateChecker {
      * `<name>-Beta-<version>-...`), [name] following the app id (see APK_NAME in
      * app/build.gradle.kts), and the first of [abis] (the phone's, most preferred first) that has
      * one wins, so a 64-bit phone that also runs armeabi-v7a takes ARMv8. Only this app's and this
-     * channel's APK: another one (the other channel, or Myspoti's own `Myspoti-...` builds) is a
+     * channel's APK: another one (the other channel, or DanyFy's own `DanyFy-...` builds) is a
      * different package that Android cannot install over this one, so a name that matches none
      * (or no APK for this phone's ABIs) gives no link, and the release page opens instead.
      */

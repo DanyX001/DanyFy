@@ -131,5 +131,5 @@ object LanDiscovery {
 
     private const val MAX_ANSWER = 64 * 1024
 
-    private fun log(line: String) = app.myspoti.host.android.Logbook.log("lan: $line")
+    private fun log(line: String) = com.danyfy.host.android.Logbook.log("lan: $line")
 }

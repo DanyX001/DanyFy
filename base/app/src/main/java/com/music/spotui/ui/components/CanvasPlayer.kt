@@ -257,7 +257,7 @@ object CanvasPlayer {
                     })
                 }.also { exo = it }
         }
-        val maxHeight = minOf(CANVAS_MAX_HEIGHT, app.myspoti.power.EnergySettings.state.value.policy.videoMaxHeight)
+        val maxHeight = minOf(CANVAS_MAX_HEIGHT, com.danyfy.power.EnergySettings.state.value.policy.videoMaxHeight)
         if (player.trackSelectionParameters.maxVideoHeight != maxHeight) {
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                 .setMaxVideoSize(Int.MAX_VALUE, maxHeight)

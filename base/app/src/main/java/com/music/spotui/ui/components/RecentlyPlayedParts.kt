@@ -3,10 +3,10 @@ package com.music.spotui.ui.components
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
-import app.myspoti.api.MediaKind
-import app.myspoti.api.RecentGroup
-import app.myspoti.api.RecentItem
-import app.myspoti.engine.R
+import com.danyfy.api.MediaKind
+import com.danyfy.api.RecentGroup
+import com.danyfy.api.RecentItem
+import com.danyfy.engine.R
 import com.music.spotui.di.SongPlayer
 import com.music.spotui.ui.navigation.Routes
 import com.music.spotui.ui.navigation.albumRoute

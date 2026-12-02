@@ -60,7 +60,7 @@ import androidx.compose.ui.unit.sp
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.bumptech.glide.integration.compose.placeholder
-import app.myspoti.engine.R
+import com.danyfy.engine.R
 import androidx.compose.ui.res.pluralStringResource
 import com.music.spotui.data.api.SpotifySync
 import com.music.spotui.data.entity.SongsModel

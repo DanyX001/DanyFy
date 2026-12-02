@@ -1,6 +1,6 @@
 // A sample lyrics extension (docs/extensions/API.md): LRCLIB's exact match by title, artist,
 // album and length, then its search. Returns null when it finds nothing: the app's own sources answer.
-myspoti.log('sample lyrics extension loaded');
+danyfy.log('sample lyrics extension loaded');
 
 function parseLrc(lrc) {
   var lines = [];
@@ -16,16 +16,16 @@ function parseLrc(lrc) {
 function answer(o) {
   if (!o) return null;
   if (o.syncedLyrics) return { provider: 'LRCLIB (sample extension)', lines: parseLrc(o.syncedLyrics) };
-  if (o.plainLyrics && myspoti.settings.get('plainToo') !== false) return { provider: 'LRCLIB (sample extension)', plain: o.plainLyrics };
+  if (o.plainLyrics && danyfy.settings.get('plainToo') !== false) return { provider: 'LRCLIB (sample extension)', plain: o.plainLyrics };
   return null;
 }
 
-myspoti.provide('lyrics', function (track) {
+danyfy.provide('lyrics', function (track) {
   var q = { track_name: track.title, artist_name: track.artist, album_name: track.album || null,
             duration: track.durationMs ? Math.round(track.durationMs / 1000) : null };
-  var r = myspoti.http.get('https://lrclib.net/api/get?' + myspoti.query(q), { timeout: 5000 });
+  var r = danyfy.http.get('https://lrclib.net/api/get?' + danyfy.query(q), { timeout: 5000 });
   if (r.ok) { var a = answer(r.json()); if (a) return a; }
-  var s = myspoti.http.get('https://lrclib.net/api/search?' + myspoti.query({ track_name: track.title, artist_name: track.artist }), { timeout: 5000 });
+  var s = danyfy.http.get('https://lrclib.net/api/search?' + danyfy.query({ track_name: track.title, artist_name: track.artist }), { timeout: 5000 });
   if (!s.ok) return null;
   var found = s.json();
   for (var i = 0; i < found.length; i++) {

@@ -1,7 +1,7 @@
 /*
  * Adapted from BitChord (https://github.com/kushagrasinghx/BitChord), GPL-3.0-or-later,
  * app/src/main/java/com/music/bitchord/ui/screens/HistoryScreen.kt at edc1e6f.
- * Modified for Myspoti, 2026-10.
+ * Modified for DanyFy, 2026-10.
  */
 package com.music.spotui.ui.immersive.pages
 
@@ -51,15 +51,15 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import app.myspoti.api.MediaKind
-import app.myspoti.api.RecentEntry
-import app.myspoti.api.RecentGroup
-import app.myspoti.api.RecentItem
-import app.myspoti.api.RecentSection
-import app.myspoti.api.best
-import app.myspoti.api.groupRecents
-import app.myspoti.engine.R
-import app.myspoti.host.android.MyspotiRuntime
+import com.danyfy.api.MediaKind
+import com.danyfy.api.RecentEntry
+import com.danyfy.api.RecentGroup
+import com.danyfy.api.RecentItem
+import com.danyfy.api.RecentSection
+import com.danyfy.api.best
+import com.danyfy.api.groupRecents
+import com.danyfy.engine.R
+import com.danyfy.host.android.DanyFyRuntime
 import com.music.spotui.di.Haptics
 import com.music.spotui.di.SongPlayer
 import com.music.spotui.ui.components.FastScrollbar
@@ -121,7 +121,7 @@ fun ImmersiveRecentlyPlayedScreen(navController: NavController) {
 
     LaunchedEffect(generation) {
         failure = null
-        runCatching { MyspotiRuntime.api.recents.recentEntries(0, PAGE) }
+        runCatching { DanyFyRuntime.api.recents.recentEntries(0, PAGE) }
             .onSuccess { page ->
                 entries = page.items
                 nextOffset = page.nextOffset
@@ -139,7 +139,7 @@ fun ImmersiveRecentlyPlayedScreen(navController: NavController) {
         val offset = nextOffset ?: return@LaunchedEffect
         if (!atEnd || loadingMore) return@LaunchedEffect
         loadingMore = true
-        runCatching { MyspotiRuntime.api.recents.recentEntries(offset, PAGE) }
+        runCatching { DanyFyRuntime.api.recents.recentEntries(offset, PAGE) }
             .onSuccess { page ->
                 entries = entries.orEmpty() + page.items
                 nextOffset = page.nextOffset

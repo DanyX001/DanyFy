@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 package com.music.spotui.di
 
-import app.myspoti.api.Device
-import app.myspoti.engine.Cluster
-import app.myspoti.engine.ClusterDevice
+import com.danyfy.api.Device
+import com.danyfy.engine.Cluster
+import com.danyfy.engine.ClusterDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

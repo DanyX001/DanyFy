@@ -1,8 +1,8 @@
 package com.music.spotui.di
 
 import android.app.Application
-import app.myspoti.api.account.AccountProviders
-import app.myspoti.host.android.MyspotiRuntime
+import com.danyfy.api.account.AccountProviders
+import com.danyfy.host.android.DanyFyRuntime
 import com.music.spotui.data.api.Api
 import com.music.spotui.ui.repository.AppRepository
 
@@ -22,7 +22,7 @@ object Graph {
         // loads now only with Spotify as the music account; else at its first use (an episode, a
         // Spotify page opened), and never while the data saver holds the network.
         val saver = com.music.spotui.data.DataSaver.active
-        MyspotiRuntime.start(application, loadPage = !saver && com.music.spotui.data.preferences.AccountProviderPref.id == AccountProviders.SPOTIFY, held = saver)
+        DanyFyRuntime.start(application, loadPage = !saver && com.music.spotui.data.preferences.AccountProviderPref.id == AccountProviders.SPOTIFY, held = saver)
         // Metadata (searches, albums, artists) from the providers in the user's order, Spotify among them when signed in.
         com.music.spotui.data.catalog.CatalogRuntime.install()
         // The account provider other than Spotify the user chose (YouTube Music): its hidden page, once signed in.

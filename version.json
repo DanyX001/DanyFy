@@ -1,9 +1,9 @@
 {
-  "version": "1.0.256",
-  "versionCode": 256,
+  "version": "1.0.257",
+  "versionCode": 257,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.256-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.256-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.256-Universal.apk",
-  "notes": "- Background Update Confirmation Recovery: Switching to another app while an update downloads no longer leaves the installer prompt missing or stuck — returning to DanyFy (or tapping the ready notification / Update button) immediately opens the confirmation popup without re-downloading\n- Auto-Restart After Update: Installing an in-app update now automatically relaunches DanyFy instead of leaving the app closed, with an update-complete notification fallback if background launch is restricted"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.257-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.257-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.257-Universal.apk",
+  "notes": "- Full com.danyfy Identity & Package: Migrated Android package IDs (com.danyfy.beta / com.danyfy), source packages, themes, schemes, preferences, Wear OS companion sync, and native Rust engine (libdanyfy_rust.so) cleanly to DanyFy\n- Updated Extensions: Switched extension runtime API to danyfy.* and published updated Apple Music Canvas v1.0.5 and Beat Haptics v1.1.1 zips on the download portal\n- Clean Fresh Install Note: Because the Android package ID changed to com.danyfy.beta, install 1.0.257 directly and remove any previous legacy-ID build if desired"
 }

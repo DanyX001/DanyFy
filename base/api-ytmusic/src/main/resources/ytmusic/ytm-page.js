@@ -1,6 +1,6 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-only
- * Myspoti page script for music.youtube.com (the official web app), injected by the host after each
+ * DanyFy page script for music.youtube.com (the official web app), injected by the host after each
  * page load (Android WebView or desktop Chrome over CDP). It reads and commands the page's own player
  * element (#movie_player), whose methods are those of Google's YouTube IFrame Player API
  * (playVideo, pauseVideo, seekTo, getCurrentTime, getDuration, getPlayerState, getVideoData).
@@ -16,17 +16,17 @@
  * - The state is posted on the media elements' events, plus every 5 s (it was read every 0.5 s).
  * - Nothing is sent to YouTube by this script: the page plays, the page reports what it plays.
  *
- * Host -> page: window.MyspotiPage.call(id, method, args)
- * Page -> host: one JSON string per message, to window.MyspotiHost.postMessage (Android) or
- *   window.__mspHostPost (CDP binding): {type: "ready", page, signedIn, clientVersion, hl, gl}
+ * Host -> page: window.DanyFyPage.call(id, method, args)
+ * Page -> host: one JSON string per message, to window.DanyFyHost.postMessage (Android) or
+ *   window.__dfHostPost (CDP binding): {type: "ready", page, signedIn, clientVersion, hl, gl}
  *   | {type: "state", state} | {type: "result", id, ok, value | error}
  */
 (() => {
-  if (window.MyspotiPage && window.MyspotiPage.version) {
-    if (window.__mspReannounce) { window.__mspReannounce = false; window.MyspotiPage.announce(); }
+  if (window.DanyFyPage && window.DanyFyPage.version) {
+    if (window.__dfReannounce) { window.__dfReannounce = false; window.DanyFyPage.announce(); }
     return;
   }
-  const gen = window.__mspPageGen;
+  const gen = window.__dfPageGen;
   const SILENT = 0.001;
   const OPEN_CHECK_MS = 4000;
   const WANT_KEY = 'mspWant';
@@ -34,8 +34,8 @@
   const post = (m) => {
     const s = JSON.stringify(m);
     try {
-      if (window.MyspotiHost && typeof window.MyspotiHost.postMessage === 'function') window.MyspotiHost.postMessage(s);
-      else if (typeof window.__mspHostPost === 'function') window.__mspHostPost(s);
+      if (window.DanyFyHost && typeof window.DanyFyHost.postMessage === 'function') window.DanyFyHost.postMessage(s);
+      else if (typeof window.__dfHostPost === 'function') window.__dfHostPost(s);
     } catch (e) { /* the host went away */ }
   };
 
@@ -164,7 +164,7 @@
     clientVersion: cfg('INNERTUBE_CLIENT_VERSION') || null, hl: cfg('HL') || null, gl: cfg('GL') || null,
   });
 
-  window.MyspotiPage = {
+  window.DanyFyPage = {
     version: 1,
     announce,
     call: (id, method, args) => Promise.resolve()

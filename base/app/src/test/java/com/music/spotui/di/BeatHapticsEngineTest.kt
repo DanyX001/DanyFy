@@ -1,6 +1,6 @@
 package com.music.spotui.di
 
-import com.music.spotui.rust.OrpheonRustAudio
+import com.music.spotui.rust.DanyFyRustAudio
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
@@ -22,8 +22,8 @@ class BeatHapticsEngineTest {
     @After
     fun tearDown() {
         BeatHapticsEngine.resetStateForTest()
-        if (OrpheonRustAudio.available) {
-            OrpheonRustAudio.nativeConfigureBeatDetector(false, 4, 1, true)
+        if (DanyFyRustAudio.available) {
+            DanyFyRustAudio.nativeConfigureBeatDetector(false, 4, 1, true)
         }
     }
 
@@ -120,19 +120,19 @@ class BeatHapticsEngineTest {
 
     @Test
     fun jniRustDetectorDrainsBassAndCenterVocalsWhileRejectingStereoSynth() {
-        if (!OrpheonRustAudio.available) return
+        if (!DanyFyRustAudio.available) return
         val sr = 44_100
         val chunkFrames = 2048
         val buf = ByteBuffer.allocateDirect(chunkFrames * 4).order(ByteOrder.nativeOrder())
         val drained = LongArray(16)
 
         // 1. Test Bass+Kick in rhythm_hybrid mode
-        val hBass = OrpheonRustAudio.nativeEqCreate()
+        val hBass = DanyFyRustAudio.nativeEqCreate()
         assertTrue(hBass != 0L)
         try {
-            OrpheonRustAudio.nativeEqConfigure(hBass, 2, sr, false)
-            OrpheonRustAudio.nativeEqFlush(hBass, null, 0f)
-            OrpheonRustAudio.nativeConfigureBeatDetector(true, 4 /* rhythm_hybrid */, 1, true)
+            DanyFyRustAudio.nativeEqConfigure(hBass, 2, sr, false)
+            DanyFyRustAudio.nativeEqFlush(hBass, null, 0f)
+            DanyFyRustAudio.nativeConfigureBeatDetector(true, 4 /* rhythm_hybrid */, 1, true)
 
             var bassCount = 0
             val totalFrames = sr * 2
@@ -155,8 +155,8 @@ class BeatHapticsEngineTest {
                     buf.putShort(s)
                     buf.putShort(s)
                 }
-                OrpheonRustAudio.nativeDetectBeatsDirect(hBass, buf, 0, n)
-                val c = OrpheonRustAudio.nativeDrainBeatEvents(hBass, drained)
+                DanyFyRustAudio.nativeDetectBeatsDirect(hBass, buf, 0, n)
+                val c = DanyFyRustAudio.nativeDrainBeatEvents(hBass, drained)
                 for (i in 0 until c) {
                     if (frameIdx >= sr && BeatHapticsEngine.unpackKind(drained[i]) == BeatHapticsEngine.KIND_BASS) {
                         bassCount++
@@ -166,18 +166,18 @@ class BeatHapticsEngineTest {
             }
             assertTrue("Expected drained JNI bass kick events, got $bassCount", bassCount >= 1)
         } finally {
-            OrpheonRustAudio.nativeConfigureBeatDetector(false, 4, 1, true)
-            OrpheonRustAudio.nativeEqReset(hBass)
-            OrpheonRustAudio.nativeEqDestroy(hBass)
+            DanyFyRustAudio.nativeConfigureBeatDetector(false, 4, 1, true)
+            DanyFyRustAudio.nativeEqReset(hBass)
+            DanyFyRustAudio.nativeEqDestroy(hBass)
         }
 
         // 2. Test Center Vocal mode (stereo synth rejection + center vocal pickup)
-        val hVox = OrpheonRustAudio.nativeEqCreate()
+        val hVox = DanyFyRustAudio.nativeEqCreate()
         assertTrue(hVox != 0L)
         try {
-            OrpheonRustAudio.nativeEqConfigure(hVox, 2, sr, false)
-            OrpheonRustAudio.nativeEqFlush(hVox, null, 0f)
-            OrpheonRustAudio.nativeConfigureBeatDetector(true, 5 /* vocals */, 1, true)
+            DanyFyRustAudio.nativeEqConfigure(hVox, 2, sr, false)
+            DanyFyRustAudio.nativeEqFlush(hVox, null, 0f)
+            DanyFyRustAudio.nativeConfigureBeatDetector(true, 5 /* vocals */, 1, true)
 
             var wideSynthTriggers = 0
             var vocalTriggers = 0
@@ -195,8 +195,8 @@ class BeatHapticsEngineTest {
                     buf.putShort(l)
                     buf.putShort(r)
                 }
-                OrpheonRustAudio.nativeDetectBeatsDirect(hVox, buf, 0, n)
-                wideSynthTriggers += OrpheonRustAudio.nativeDrainBeatEvents(hVox, drained)
+                DanyFyRustAudio.nativeDetectBeatsDirect(hVox, buf, 0, n)
+                wideSynthTriggers += DanyFyRustAudio.nativeDrainBeatEvents(hVox, drained)
                 frameIdx += n
             }
             assertEquals("Wide stereo synth must not trigger center vocals", 0, wideSynthTriggers)
@@ -219,8 +219,8 @@ class BeatHapticsEngineTest {
                     buf.putShort(s)
                     buf.putShort(s)
                 }
-                OrpheonRustAudio.nativeDetectBeatsDirect(hVox, buf, 0, n)
-                val c = OrpheonRustAudio.nativeDrainBeatEvents(hVox, drained)
+                DanyFyRustAudio.nativeDetectBeatsDirect(hVox, buf, 0, n)
+                val c = DanyFyRustAudio.nativeDrainBeatEvents(hVox, drained)
                 for (i in 0 until c) {
                     if (frameIdx >= sr / 2 && BeatHapticsEngine.unpackKind(drained[i]) == BeatHapticsEngine.KIND_VOCAL) {
                         vocalTriggers++
@@ -230,9 +230,9 @@ class BeatHapticsEngineTest {
             }
             assertTrue("Expected JNI center vocal triggers, got $vocalTriggers", vocalTriggers >= 1)
         } finally {
-            OrpheonRustAudio.nativeConfigureBeatDetector(false, 4, 1, true)
-            OrpheonRustAudio.nativeEqReset(hVox)
-            OrpheonRustAudio.nativeEqDestroy(hVox)
+            DanyFyRustAudio.nativeConfigureBeatDetector(false, 4, 1, true)
+            DanyFyRustAudio.nativeEqReset(hVox)
+            DanyFyRustAudio.nativeEqDestroy(hVox)
         }
     }
 

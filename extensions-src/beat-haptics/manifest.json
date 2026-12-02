@@ -1,16 +1,16 @@
 {
   "id": "io.danyfy.beathaptics",
   "name": "Beat Haptics",
-  "version": "1.1.0",
-  "versionCode": 4,
+  "version": "1.1.1",
+  "versionCode": 5,
   "apiVersion": 1,
   "author": "DanyFy Audio Lab",
   "description": "Feel every beat drop and vocal hook in exact sync with the music: multi-band Rust bass + center-vocal haptic engine.",
   "icon": "icon.png",
   "tags": ["haptics", "beats", "bass", "vocals", "vibration"],
-  "changelog": "v1.1.0: Rhythm-locked Bass + Vocals detection, AudioTrack hardware buffer latency sync, real-time tempo tracking, and strict anti-spam gating.",
+  "changelog": "v1.1.1: Migrated extension API calls to danyfy.* alongside rhythm-locked Bass + Vocals detection and latency sync.",
   "welcome": {
-    "message": "Beat Haptics v1.1.0 is active! Vibrations are now latency-synced to the speaker and separate bass kicks from center vocals.",
+    "message": "Beat Haptics v1.1.1 is active! Vibrations are now latency-synced to the speaker and separate bass kicks from center vocals.",
     "steps": [
       "Bass kicks deliver firm low-end thumps while exposed center vocals pulse lightly so you can tell bass from singing.",
       "Open Settings → Extensions → Beat Haptics to pick Bass + Vocals, Bass Only, or Vocals Only, and toggle Strict Rhythm Lock."

@@ -1,6 +1,6 @@
 package com.music.spotui.data.api
 
-import app.myspoti.api.Canvas
+import com.danyfy.api.Canvas
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking

@@ -1,7 +1,7 @@
 /*
  * Adapted from BitChord (https://github.com/kushagrasinghx/BitChord), GPL-3.0-or-later,
  * sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/PlayerLyrics.kt at edc1e6f.
- * Modified for Myspoti, 2026-10.
+ * Modified for DanyFy, 2026-10.
  *
  * Changes: BitChord's LyricPlayhead / rememberLyricClock, fed by SongPlayer.getCurrentPosition()
  * (already extrapolated, read once per frame) instead of a twice-a-second stamped reading. A
@@ -87,7 +87,7 @@ internal var lyricsPosition: () -> Long = ::playerPosition
 internal fun rememberLyricsPlayhead(trackKey: Any, playing: Boolean, fps: Int = LYRICS_WORD_FPS): LyricsPlayhead {
     val head = remember(trackKey) { LyricsPlayhead(lyricsPosition()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val energy by app.myspoti.power.EnergySettings.state.collectAsStateWithLifecycle()
+    val energy by com.danyfy.power.EnergySettings.state.collectAsStateWithLifecycle()
     val periodMs = 1000L / minOf(fps, energy.policy.lyricsFps).coerceIn(1, 120)
     LaunchedEffect(head, playing, lifecycle, periodMs) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {

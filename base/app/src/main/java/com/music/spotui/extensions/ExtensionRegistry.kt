@@ -1,18 +1,18 @@
 package com.music.spotui.extensions
 
-import app.myspoti.extensions.Action
-import app.myspoti.extensions.Area
-import app.myspoti.extensions.Ask
-import app.myspoti.extensions.Change
-import app.myspoti.extensions.Clash
-import app.myspoti.extensions.Hook
-import app.myspoti.extensions.Level
-import app.myspoti.extensions.Manifest
-import app.myspoti.extensions.Mode
-import app.myspoti.extensions.Origin
-import app.myspoti.extensions.Snapshot
-import app.myspoti.extensions.Storage
-import app.myspoti.extensions.mode
+import com.danyfy.extensions.Action
+import com.danyfy.extensions.Area
+import com.danyfy.extensions.Ask
+import com.danyfy.extensions.Change
+import com.danyfy.extensions.Clash
+import com.danyfy.extensions.Hook
+import com.danyfy.extensions.Level
+import com.danyfy.extensions.Manifest
+import com.danyfy.extensions.Mode
+import com.danyfy.extensions.Origin
+import com.danyfy.extensions.Snapshot
+import com.danyfy.extensions.Storage
+import com.danyfy.extensions.mode
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -68,7 +68,7 @@ data class InstalledExtension(
     /** Its repository answered 404: it keeps running from the copy on the phone, marked "source gone". */
     val sourceGone: Boolean = false,
     /** The `raw.request` writes the user allowed for good, listed with its rights and revocable there. */
-    val rawGrants: List<app.myspoti.extensions.RawGrant> = emptyList(),
+    val rawGrants: List<com.danyfy.extensions.RawGrant> = emptyList(),
 )
 
 /** A version kept on disk to revert to, or waiting in staging. */
@@ -113,7 +113,7 @@ data class Registry(
     }
 
     /**
-     * [items] in the order the source [action] (an [app.myspoti.extensions.Mode.ORDERED] action key)
+     * [items] in the order the source [action] (an [com.danyfy.extensions.Mode.ORDERED] action key)
      * asks them: the user's order for it, else the one made active when sources were exclusive
      * first, then [area]'s order.
      */
@@ -280,7 +280,7 @@ sealed interface InstallPlan {
 }
 
 /**
- * A small JSON map in a file (key → JSON text): an extension's `myspoti.storage`, and its
+ * A small JSON map in a file (key → JSON text): an extension's `danyfy.storage`, and its
  * settings. Kept in memory, written through on every change.
  */
 class FileStore(private val file: File) : Storage {
@@ -346,6 +346,6 @@ internal fun writeAtomically(file: File, text: String) {
     try {
         com.music.spotui.data.writeTextSafely(file, text, sync = false)
     } catch (e: com.music.spotui.data.NotReplacedException) {
-        runCatching { app.myspoti.host.android.Logbook.log("ext: ${e.message}, the old copy kept") }
+        runCatching { com.danyfy.host.android.Logbook.log("ext: ${e.message}, the old copy kept") }
     }
 }

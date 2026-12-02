@@ -1,7 +1,7 @@
 package com.music.spotui.extensions
 
-import app.myspoti.extensions.ExtensionMediaHttp
-import app.myspoti.host.android.Logbook
+import com.danyfy.extensions.ExtensionMediaHttp
+import com.danyfy.host.android.Logbook
 
 /** The app's one door for fetching an address an extension gave (see [ExtensionMediaHttp]); a refused hop goes to the log. */
 internal object MediaHttp {

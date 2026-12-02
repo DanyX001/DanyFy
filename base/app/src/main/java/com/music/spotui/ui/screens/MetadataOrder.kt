@@ -28,7 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.myspoti.engine.R
+import com.danyfy.engine.R
 import com.music.spotui.data.catalog.CatalogRuntime
 import com.music.spotui.data.catalog.MetadataOrder
 import com.music.spotui.data.catalog.MetadataPref

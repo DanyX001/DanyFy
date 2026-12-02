@@ -36,9 +36,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import app.myspoti.api.UserRef
-import app.myspoti.engine.R
-import app.myspoti.host.android.MyspotiRuntime
+import com.danyfy.api.UserRef
+import com.danyfy.engine.R
+import com.danyfy.host.android.DanyFyRuntime
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.bumptech.glide.integration.compose.placeholder
@@ -60,7 +60,7 @@ fun FollowListScreen(navController: NavController, userId: String, followers: Bo
     LaunchedEffect(userId, followers) {
         val uri = "spotify:user:$userId"
         people = runCatching {
-            if (followers) MyspotiRuntime.api.users.followers(uri) else MyspotiRuntime.api.users.following(uri)
+            if (followers) DanyFyRuntime.api.users.followers(uri) else DanyFyRuntime.api.users.following(uri)
         }.getOrDefault(emptyList())
     }
     val list = people

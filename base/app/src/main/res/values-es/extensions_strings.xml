@@ -155,7 +155,7 @@
 
     <!-- GitHub: discovery, ratings, reports -->
     <string name="extensions_github_title">En GitHub</string>
-    <string name="extensions_github_note">Repositorios públicos con el tema myspoti-extension, sin revisar: cada uno es responsabilidad de su autor.</string>
+    <string name="extensions_github_note">Repositorios públicos con el tema danyfy-extension, sin revisar: cada uno es responsabilidad de su autor.</string>
     <string name="extensions_show_all">Mostrar todas (%1$d ocultas)</string>
     <string name="extensions_show_less">Ocultar las bloqueadas, denunciadas, mal valoradas y abandonadas</string>
     <string name="extension_rating">★ %1$s · %2$d votos</string>

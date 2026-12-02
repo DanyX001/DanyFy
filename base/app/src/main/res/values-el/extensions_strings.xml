@@ -155,7 +155,7 @@
 
     <!-- GitHub: discovery, ratings, reports -->
     <string name="extensions_github_title">Στο GitHub</string>
-    <string name="extensions_github_note">Δημόσια αποθετήρια με το θέμα myspoti-extension, χωρίς έλεγχο: το καθένα είναι με ευθύνη του δημιουργού του.</string>
+    <string name="extensions_github_note">Δημόσια αποθετήρια με το θέμα danyfy-extension, χωρίς έλεγχο: το καθένα είναι με ευθύνη του δημιουργού του.</string>
     <string name="extensions_show_all">Εμφάνιση όλων (%1$d κρυφές)</string>
     <string name="extensions_show_less">Απόκρυψη των αποκλεισμένων, αναφερμένων, χαμηλά βαθμολογημένων και εγκαταλελειμμένων</string>
     <string name="extension_rating">★ %1$s · %2$d ψήφοι</string>

@@ -2,7 +2,7 @@
 package com.music.spotui.automix
 
 import android.net.Uri
-import app.myspoti.automix.segue.GenreFamily
+import com.danyfy.automix.segue.GenreFamily
 import com.music.spotui.di.Graph
 import com.music.spotui.extensions.ExtensionAudio
 import kotlinx.serialization.json.JsonArray
@@ -40,7 +40,7 @@ object ArtistGenres {
     /** The genres of the song's artists, the first artist's first; null when Spotify could not be asked. */
     private fun fetch(id: String): List<String>? = kotlinx.coroutines.runBlocking {
         kotlinx.coroutines.withTimeoutOrNull(TIMEOUT_MS) {
-            val raw = app.myspoti.host.android.MyspotiRuntime.spotify.raw
+            val raw = com.danyfy.host.android.DanyFyRuntime.spotify.raw
             val track = raw.get("$API/tracks/$id") as? JsonObject ?: return@withTimeoutOrNull null
             val artists = (track["artists"] as? JsonArray).orEmpty()
                 .mapNotNull { (it as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull }.take(5)

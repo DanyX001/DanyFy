@@ -12,12 +12,12 @@ import android.content.SharedPreferences
 object ProfilePrefs {
     /** The active account's profile; the first one before the engine has started. */
     fun profile(): String = runCatching {
-        val runtime = app.myspoti.host.android.MyspotiRuntime
+        val runtime = com.danyfy.host.android.DanyFyRuntime
         if (runtime.isStarted) runtime.host.accounts.list.value.active else null
-    }.getOrNull() ?: app.myspoti.host.android.AccountList.DEFAULT_PROFILE
+    }.getOrNull() ?: com.danyfy.host.android.AccountList.DEFAULT_PROFILE
 
     /** [base] as the active account stores it. */
-    fun key(base: String): String = profile().let { if (it == app.myspoti.host.android.AccountList.DEFAULT_PROFILE) base else "$base@$it" }
+    fun key(base: String): String = profile().let { if (it == com.danyfy.host.android.AccountList.DEFAULT_PROFILE) base else "$base@$it" }
 
     fun getString(p: SharedPreferences, base: String, default: String?): String? {
         val k = key(base)

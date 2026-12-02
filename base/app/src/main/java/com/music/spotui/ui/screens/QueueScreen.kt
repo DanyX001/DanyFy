@@ -50,7 +50,7 @@ import androidx.navigation.NavController
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.bumptech.glide.integration.compose.placeholder
-import app.myspoti.engine.R
+import com.danyfy.engine.R
 import com.music.spotui.di.SongPlayer
 import com.music.spotui.ui.theme.AppPalette
 

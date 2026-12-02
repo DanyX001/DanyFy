@@ -155,7 +155,7 @@
 
     <!-- GitHub: discovery, ratings, reports -->
     <string name="extensions_github_title">GitHub 上</string>
-    <string name="extensions_github_note">带有 myspoti-extension 主题的公开仓库，未经审核：每个都由其作者负责。</string>
+    <string name="extensions_github_note">带有 danyfy-extension 主题的公开仓库，未经审核：每个都由其作者负责。</string>
     <string name="extensions_show_all">显示全部（已隐藏 %1$d 个）</string>
     <string name="extensions_show_less">隐藏已屏蔽、被举报、低评分和已弃用的扩展</string>
     <string name="extension_rating">★ %1$s · %2$d 票</string>

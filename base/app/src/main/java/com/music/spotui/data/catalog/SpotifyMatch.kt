@@ -4,7 +4,7 @@ import kotlinx.coroutines.delay
 
 /** A song of another provider looked up on Spotify (see [CatalogRuntime.spotifyMatchFor]). */
 sealed interface SpotifyMatch {
-    data class Found(val id: String, val track: app.myspoti.api.Track) : SpotifyMatch
+    data class Found(val id: String, val track: com.danyfy.api.Track) : SpotifyMatch
     /** Spotify answered: it has no such recording. */
     data object Absent : SpotifyMatch
     /** Spotify is not asked (signed out, turned off in the metadata order). */
@@ -30,8 +30,8 @@ sealed interface SpotifyMatch {
         /** What a tap on the song says when it cannot play: the absence, or that Spotify did not answer; null when it plays. */
         fun message(m: SpotifyMatch): Int? = when (m) {
             is Found -> null
-            Absent, NotAsked -> app.myspoti.engine.R.string.metadata_not_on_spotify
-            is Unavailable -> app.myspoti.engine.R.string.metadata_spotify_no_answer
+            Absent, NotAsked -> com.danyfy.engine.R.string.metadata_not_on_spotify
+            is Unavailable -> com.danyfy.engine.R.string.metadata_spotify_no_answer
         }
     }
 }

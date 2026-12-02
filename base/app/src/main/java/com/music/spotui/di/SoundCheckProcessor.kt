@@ -5,7 +5,7 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
-import com.music.spotui.rust.OrpheonRustAudio
+import com.music.spotui.rust.DanyFyRustAudio
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -44,7 +44,7 @@ class SoundCheckProcessor(
     private var currentGain = 1f
     private var limiterGain = 1f
     private var warmupLeft = 0
-    private var rustHandle: Long = if (OrpheonRustAudio.available) OrpheonRustAudio.nativeSoundCheckCreate() else 0L
+    private var rustHandle: Long = if (DanyFyRustAudio.available) DanyFyRustAudio.nativeSoundCheckCreate() else 0L
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         val enc = inputAudioFormat.encoding
@@ -64,15 +64,15 @@ class SoundCheckProcessor(
         gainCoeff = 1f - exp(-1f / (0.35f * sr))
         releaseCoeff = 1f - exp(-1f / (0.20f * sr))
         resetState(sr.roundToInt())
-        if (OrpheonRustAudio.available && rustHandle == 0L) rustHandle = OrpheonRustAudio.nativeSoundCheckCreate()
-        if (rustHandle != 0L) OrpheonRustAudio.nativeSoundCheckConfigure(rustHandle, ch, inputAudioFormat.sampleRate, isFloat)
+        if (DanyFyRustAudio.available && rustHandle == 0L) rustHandle = DanyFyRustAudio.nativeSoundCheckCreate()
+        if (rustHandle != 0L) DanyFyRustAudio.nativeSoundCheckConfigure(rustHandle, ch, inputAudioFormat.sampleRate, isFloat)
         return inputAudioFormat
     }
 
     override fun onFlush() {
         val sr = inputAudioFormat.sampleRate.coerceAtLeast(1)
         resetState(sr)
-        if (rustHandle != 0L) OrpheonRustAudio.nativeSoundCheckReset(rustHandle, sr)
+        if (rustHandle != 0L) DanyFyRustAudio.nativeSoundCheckReset(rustHandle, sr)
     }
 
     override fun onReset() {
@@ -83,7 +83,7 @@ class SoundCheckProcessor(
         limiterGain = 1f
         warmupLeft = 0
         if (rustHandle != 0L) {
-            OrpheonRustAudio.nativeSoundCheckDestroy(rustHandle)
+            DanyFyRustAudio.nativeSoundCheckDestroy(rustHandle)
             rustHandle = 0L
         }
     }
@@ -105,7 +105,7 @@ class SoundCheckProcessor(
 
         if (rustHandle != 0L && inputBuffer.isDirect) {
             val out = replaceOutputBuffer(frames * frameBytes)
-            if (out.isDirect && OrpheonRustAudio.nativeSoundCheckProcessDirect(
+            if (out.isDirect && DanyFyRustAudio.nativeSoundCheckProcessDirect(
                     rustHandle,
                     inputBuffer,
                     inputBuffer.position(),

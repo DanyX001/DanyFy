@@ -45,8 +45,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import app.myspoti.engine.R
-import app.myspoti.host.android.MyspotiRuntime
+import com.danyfy.engine.R
+import com.danyfy.host.android.DanyFyRuntime
 import com.music.spotui.ui.theme.AppMuted
 import com.music.spotui.ui.theme.AppText
 import com.music.spotui.ui.theme.tone
@@ -176,7 +176,7 @@ private fun consentView(ctx: android.content.Context, o: DesktopConsent.Open, on
     // The active account's profile, before anything else: its cookies are the Web Player's, so the
     // account is signed in already (the default profile is another account's once there are several).
     val view = WebView(ctx)
-    MyspotiRuntime.host.useProfile(view)
+    DanyFyRuntime.host.useProfile(view)
     view.settings.apply {
         javaScriptEnabled = true
         domStorageEnabled = true
@@ -184,7 +184,7 @@ private fun consentView(ctx: android.content.Context, o: DesktopConsent.Open, on
         allowContentAccess = false
         setGeolocationEnabled(false)
         // The same browser as the Web Player's page, for accounts.spotify.com.
-        userAgentString = MyspotiRuntime.host.userAgent
+        userAgentString = DanyFyRuntime.host.userAgent
     }
     if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST))
         androidx.webkit.WebSettingsCompat.setRequestedWithHeaderOriginAllowList(view.settings, emptySet())

@@ -9,7 +9,7 @@ import androidx.palette.graphics.Palette
 import com.bumptech.glide.Glide
 import com.bumptech.glide.request.target.CustomTarget
 import com.bumptech.glide.request.transition.Transition
-import com.music.spotui.rust.OrpheonRustAudio
+import com.music.spotui.rust.DanyFyRustAudio
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -79,7 +79,7 @@ class Palette {
          * Returns null if native extraction is unavailable so Kotlin Palette can run as fallback.
          */
         internal fun extractAllFast(bitmap: Bitmap): ExtractedCoverColors? {
-            if (!OrpheonRustAudio.available || bitmap.width <= 0 || bitmap.height <= 0 || bitmap.isRecycled) return null
+            if (!DanyFyRustAudio.available || bitmap.width <= 0 || bitmap.height <= 0 || bitmap.isRecycled) return null
             val scaled = try {
                 when {
                     bitmap.width > RUST_PALETTE_PX || bitmap.height > RUST_PALETTE_PX ->
@@ -96,7 +96,7 @@ class Palette {
                 val h = scaled.height
                 val pixels = IntArray(w * h)
                 scaled.getPixels(pixels, 0, w, 0, 0, w, h)
-                val raw = OrpheonRustAudio.nativeExtractArtworkColors(pixels, w, h) ?: return null
+                val raw = DanyFyRustAudio.nativeExtractArtworkColors(pixels, w, h) ?: return null
                 if (raw.size < 6) return null
                 ExtractedCoverColors(
                     mesh = listOf(Color(raw[0]), Color(raw[1]), Color(raw[2]), Color(raw[3])),

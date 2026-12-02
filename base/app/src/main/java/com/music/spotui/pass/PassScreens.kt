@@ -1,7 +1,7 @@
 package com.music.spotui.pass
 
 import android.widget.Toast
-import app.myspoti.engine.R
+import com.danyfy.engine.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -37,9 +37,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import app.myspoti.pass.PassClient
-import app.myspoti.pass.PassInvite
-import app.myspoti.pass.PassServer
+import com.danyfy.pass.PassClient
+import com.danyfy.pass.PassInvite
+import com.danyfy.pass.PassServer
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -156,7 +156,7 @@ fun PassSendConfirm(i: PassInvite, fromLink: Boolean, onDismiss: () -> Unit) {
 }
 
 /**
- * The pass QR codes opened as links (`orpheon://pass?…`, see [PassInvite]): a phone's camera
+ * The pass QR codes opened as links (`danyfy://pass?…`, see [PassInvite]): a phone's camera
  * scans the code of a TV, a computer or another phone and the app opens on the confirmation,
  * without going through the settings. A link only ever asks: nothing is sent before the user's
  * yes, a link that is not a whole invitation for the local network is refused, and a phone not

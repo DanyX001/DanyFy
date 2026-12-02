@@ -1,21 +1,21 @@
 package com.music.spotui.di
 
 import android.os.SystemClock
-import app.myspoti.api.NowPlaying
-import app.myspoti.api.PlayerState
-import app.myspoti.api.account.AccountProviders
-import app.myspoti.api.sync.ListenSyncStatus
-import app.myspoti.api.sync.ListenSync
-import app.myspoti.api.sync.ListenSyncHost
-import app.myspoti.api.sync.LocalNow
-import app.myspoti.api.sync.QueueTake
-import app.myspoti.api.sync.SyncTrack
-import app.myspoti.api.sync.TrackIdResolver
-import app.myspoti.host.android.MyspotiRuntime
-import app.myspoti.spotify.sync.EngineSyncPage
-import app.myspoti.spotify.sync.SpotifyApiPage
-import app.myspoti.spotify.sync.SpotifyListenSync
-import app.myspoti.spotify.sync.SpotifySyncRules
+import com.danyfy.api.NowPlaying
+import com.danyfy.api.PlayerState
+import com.danyfy.api.account.AccountProviders
+import com.danyfy.api.sync.ListenSyncStatus
+import com.danyfy.api.sync.ListenSync
+import com.danyfy.api.sync.ListenSyncHost
+import com.danyfy.api.sync.LocalNow
+import com.danyfy.api.sync.QueueTake
+import com.danyfy.api.sync.SyncTrack
+import com.danyfy.api.sync.TrackIdResolver
+import com.danyfy.host.android.DanyFyRuntime
+import com.danyfy.spotify.sync.EngineSyncPage
+import com.danyfy.spotify.sync.SpotifyApiPage
+import com.danyfy.spotify.sync.SpotifyListenSync
+import com.danyfy.spotify.sync.SpotifySyncRules
 import com.music.spotui.data.local.LocalTrack
 import com.music.spotui.data.preferences.AccountProviderPref
 import com.music.spotui.data.preferences.ConnectMirrorPref
@@ -52,29 +52,29 @@ object AccountSync {
 
     private fun make(provider: String): ListenSync = when (provider) {
         AccountProviders.YTMUSIC -> YtmRuntime.account.listenSync(
-            Host, MyspotiRuntime.scope, SystemClock::elapsedRealtime, TrackIdResolver.chain(TrackIdResolver.KnownIds, CatalogIds),
+            Host, DanyFyRuntime.scope, SystemClock::elapsedRealtime, TrackIdResolver.chain(TrackIdResolver.KnownIds, CatalogIds),
         )
         AccountProviders.NONE -> NoSync
         SPOTIFY_ENGINE -> SpotifyListenSync(
             page = EngineSyncPage(
-                NativeAudio, MyspotiRuntime.scope,
-                log = { app.myspoti.host.android.Logbook.log("mirror: engine: $it") },
-                name = { app.myspoti.host.android.PhoneName.of(Graph.app) },
+                NativeAudio, DanyFyRuntime.scope,
+                log = { com.danyfy.host.android.Logbook.log("mirror: engine: $it") },
+                name = { com.danyfy.host.android.PhoneName.of(Graph.app) },
                 livePositionMs = { Host.local()?.positionMs },
             ),
             host = Host,
-            scope = MyspotiRuntime.scope,
+            scope = DanyFyRuntime.scope,
             clock = SystemClock::elapsedRealtime,
             resolver = TrackIdResolver.chain(TrackIdResolver.KnownIds, CatalogIds),
         )
         else -> SpotifyListenSync(
             page = SpotifyApiPage(
-                api = { MyspotiRuntime.spotify },
-                licenceLimited = { MyspotiRuntime.host.licenseLimited() },
-                licenceRefused = { MyspotiRuntime.host.licenceRefusedWithin(it) },
+                api = { DanyFyRuntime.spotify },
+                licenceLimited = { DanyFyRuntime.host.licenseLimited() },
+                licenceRefused = { DanyFyRuntime.host.licenceRefusedWithin(it) },
             ),
             host = Host,
-            scope = MyspotiRuntime.scope,
+            scope = DanyFyRuntime.scope,
             clock = SystemClock::elapsedRealtime,
             // The id the track carries, else the catalog's match (by ISRC, else title, artist and length), looked up once.
             resolver = TrackIdResolver.chain(TrackIdResolver.KnownIds, CatalogIds),
@@ -158,9 +158,9 @@ object AccountSync {
     fun trackOf(t: LocalTrack): SyncTrack {
         val key = LocalPlayer.spotifyIdOf(t)
         val ids = when {
-            key.startsWith(app.myspoti.ytmusic.Ytm.PROVIDER + ":") -> {
+            key.startsWith(com.danyfy.ytmusic.Ytm.PROVIDER + ":") -> {
                 val vid = key.substringAfterLast(':')
-                if (app.myspoti.ytmusic.Ytm.isVideoId(vid)) mapOf(app.myspoti.ytmusic.Ytm.PROVIDER to vid) else emptyMap()
+                if (com.danyfy.ytmusic.Ytm.isVideoId(vid)) mapOf(com.danyfy.ytmusic.Ytm.PROVIDER to vid) else emptyMap()
             }
             key.isNotBlank() && ':' !in key -> mapOf(SpotifySyncRules.PROVIDER to key)
             else -> emptyMap()
@@ -172,9 +172,9 @@ object AccountSync {
     }
 
     private fun idTrack(trackKey: String): SyncTrack? = when {
-        trackKey.startsWith(app.myspoti.ytmusic.Ytm.PROVIDER + ":") -> {
+        trackKey.startsWith(com.danyfy.ytmusic.Ytm.PROVIDER + ":") -> {
             val vid = trackKey.substringAfterLast(':')
-            if (app.myspoti.ytmusic.Ytm.isVideoId(vid)) SyncTrack(ids = mapOf(app.myspoti.ytmusic.Ytm.PROVIDER to vid)) else null
+            if (com.danyfy.ytmusic.Ytm.isVideoId(vid)) SyncTrack(ids = mapOf(com.danyfy.ytmusic.Ytm.PROVIDER to vid)) else null
         }
         trackKey.isNotBlank() && ':' !in trackKey -> SyncTrack(ids = mapOf(SpotifySyncRules.PROVIDER to trackKey))
         else -> null
@@ -263,7 +263,7 @@ object AccountSync {
                 title = text("name").orEmpty(), artists = artists, durationMs = duration,
             )
             watch = Watch(LocalNow(track = track, live = true, playing = playing, positionMs = position, durationMs = duration), SystemClock.elapsedRealtime())
-            app.myspoti.host.android.Logbook.log("watch plays ${text("name")} (${if (playing) "playing" else "paused"} at ${position / 1000} s)")
+            com.danyfy.host.android.Logbook.log("watch plays ${text("name")} (${if (playing) "playing" else "paused"} at ${position / 1000} s)")
             if (LocalPlayer.active.value) return@post
             watchNow()?.let { listen.onLocal(it) }
             // Nothing heard from the watch past the song's end (out of reach, switched off): the mirror ends.
@@ -305,7 +305,7 @@ object AccountSync {
 
         override fun syncRunning(on: Boolean) {
             // An extension's own mute of Spotify's page (playback.mirror) gives way: two would fight over the page.
-            if (on && provider == AccountProviders.SPOTIFY) com.music.spotui.extensions.Extensions.mirrorReset("Myspoti plays the song on Spotify itself")
+            if (on && provider == AccountProviders.SPOTIFY) com.music.spotui.extensions.Extensions.mirrorReset("DanyFy plays the song on Spotify itself")
             // The mirror is the page's (the engine off or left aside): a running engine leaves the
             // account's devices first, or the page's play landed on it (Connect's active device),
             // heard, and it took the audio focus from the extension's player (the song stopped and
@@ -318,7 +318,7 @@ object AccountSync {
             LocalPlayer.setMirrorFocus(mirrorYieldsFocus(on, lastKey))
         }
 
-        override fun log(line: String) { app.myspoti.host.android.Logbook.log(line) }
+        override fun log(line: String) { com.danyfy.host.android.Logbook.log(line) }
     }
 }
 

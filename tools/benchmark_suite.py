@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Orpheon Repeatable Performance & Benchmarking Suite
+DanyFy Repeatable Performance & Benchmarking Suite
 ===================================================
 Executes:
 1. Real JVM / Kotlin bytecode microbenchmarks against compiled project classes
@@ -85,13 +85,13 @@ import org.mozilla.javascript.ContextFactory;
 import org.mozilla.javascript.Script;
 import org.mozilla.javascript.ScriptableObject;
 
-public class OrpheonJvmBench {
+public class DanyFyJvmBench {
     private static final String SAMPLE_PRELUDE;
     private static final String SAMPLE_EXTENSION_SCRIPT;
     static {
         try {
             SAMPLE_PRELUDE = "var __host = { spotifyMethods: function() { return '{}'; }, info: function() { return '{}'; }, mayProvide: function() {} };\n" + java.nio.file.Files.readString(
-                java.nio.file.Path.of("/root/Orpheon/base/extensions/src/main/resources/app/myspoti/extensions/prelude.js")
+                java.nio.file.Path.of("/root/danyfy/base/extensions/src/main/resources/com/danyfy/extensions/prelude.js")
             );
         } catch (Exception e) {
             throw new RuntimeException(e);
@@ -102,7 +102,7 @@ public class OrpheonJvmBench {
             sb.append("for (var k = 0; k < list.length; k++) { if (list[k].isrc === isrc) return list[k]; } ");
             sb.append("return list.length > 0 ? list[0] : null; }\n");
         }
-        sb.append("myspoti.provide('download-source', function(t) { return [{url: 'https://example.org/a.flac', format: 'flac', isrcMatched: true}]; });\n");
+        sb.append("danyfy.provide('download-source', function(t) { return [{url: 'https://example.org/a.flac', format: 'flac', isrcMatched: true}]; });\n");
         SAMPLE_EXTENSION_SCRIPT = sb.toString();
     }
 
@@ -229,7 +229,7 @@ public class OrpheonJvmBench {
             String s1 = serializeArgs(tracks);
             String masked = maskJsonText(s1);
             String s2 = serializeArgs(tracks);
-            String cmd = "window.Myspoti && Myspoti.call(" + i + ", \"player.play\", " + s2 + ")";
+            String cmd = "window.DanyFy && DanyFy.call(" + i + ", \"player.play\", " + s2 + ")";
             String s3 = serializeArgs(tracks);
             String mask2 = maskJsonText(s3);
             blackhole += masked.length() + cmd.length() + mask2.length();
@@ -246,7 +246,7 @@ public class OrpheonJvmBench {
             // After optimization: Bridge.call serializes once and reuses serializedArgs
             String serializedArgs = serializeArgs(tracks);
             String masked = maskJsonText(serializedArgs);
-            String cmd = "window.Myspoti && Myspoti.call(" + i + ", \"player.play\", " + serializedArgs + ")";
+            String cmd = "window.DanyFy && DanyFy.call(" + i + ", \"player.play\", " + serializedArgs + ")";
             blackhole += masked.length() + cmd.length();
         }
         if (blackhole == 42) System.err.println(blackhole);
@@ -302,13 +302,13 @@ def run_jvm_benchmarks():
     """Compile and execute the JVM microbenchmark harness."""
     classpath = find_jars_and_classes()
     cp_str = ":".join(classpath)
-    prelude_path = (BASE_DIR / "extensions/src/main/resources/app/myspoti/extensions/prelude.js").resolve().as_posix()
+    prelude_path = (BASE_DIR / "extensions/src/main/resources/com/danyfy/extensions/prelude.js").resolve().as_posix()
     java_src = JVM_BENCH_JAVA_SOURCE.replace(
-        "/root/Orpheon/base/extensions/src/main/resources/app/myspoti/extensions/prelude.js",
+        "/root/danyfy/base/extensions/src/main/resources/com/danyfy/extensions/prelude.js",
         prelude_path,
     )
     with tempfile.TemporaryDirectory() as tmpdir:
-        java_file = Path(tmpdir) / "OrpheonJvmBench.java"
+        java_file = Path(tmpdir) / "DanyFyJvmBench.java"
         java_file.write_text(java_src, encoding="utf-8")
         subprocess.run(
             [JAVAC_BIN, "-cp", cp_str, str(java_file)],
@@ -317,12 +317,12 @@ def run_jvm_benchmarks():
             text=True,
         )
         res = subprocess.run(
-            [JAVA_BIN, "-cp", f"{tmpdir}:{cp_str}", "OrpheonJvmBench"],
+            [JAVA_BIN, "-cp", f"{tmpdir}:{cp_str}", "DanyFyJvmBench"],
             capture_output=True,
             text=True,
         )
         if res.returncode != 0:
-            raise RuntimeError(f"OrpheonJvmBench failed:\n{res.stderr}\n{res.stdout}")
+            raise RuntimeError(f"DanyFyJvmBench failed:\n{res.stderr}\n{res.stdout}")
         return json.loads(res.stdout.strip())
 
 
@@ -385,7 +385,7 @@ def run_adb_scenarios(serial, duration_minutes=1):
         )
 
     scenarios = []
-    pkg = "app.myspoti"
+    pkg = "com.danyfy"
 
     # Scenario 1: Start music and immediately minimize
     t0 = time.time()
@@ -419,13 +419,13 @@ def run_adb_scenarios(serial, duration_minutes=1):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Orpheon Performance & Benchmarking Suite")
+    parser = argparse.ArgumentParser(description="DanyFy Performance & Benchmarking Suite")
     parser.add_argument("--device", action="store_true", help="Run connected Android device adb stress tests if attached")
     parser.add_argument("--output", type=str, default=str(REPORTS_DIR / "latest_benchmark.json"), help="Output JSON path")
     args = parser.parse_args()
 
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-    print("=== ORPHEON PERFORMANCE & BENCHMARKING SUITE ===")
+    print("=== DANYFY PERFORMANCE & BENCHMARKING SUITE ===")
     jvm_metrics = run_jvm_benchmarks()
     apk_metrics = inspect_apk_artifacts()
     connected_devices = check_adb_devices()

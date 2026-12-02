@@ -4,19 +4,19 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import android.util.Log
-import app.myspoti.api.Album
-import app.myspoti.api.Artist
-import app.myspoti.api.Image
-import app.myspoti.api.LibraryFilter
-import app.myspoti.api.LocalFile
-import app.myspoti.api.MediaCard
-import app.myspoti.api.MediaKind
-import app.myspoti.api.MyspotiApi
-import app.myspoti.api.Playlist
-import app.myspoti.api.Track
-import app.myspoti.api.best
-import app.myspoti.engine.R
-import app.myspoti.host.android.MyspotiRuntime
+import com.danyfy.api.Album
+import com.danyfy.api.Artist
+import com.danyfy.api.Image
+import com.danyfy.api.LibraryFilter
+import com.danyfy.api.LocalFile
+import com.danyfy.api.MediaCard
+import com.danyfy.api.MediaKind
+import com.danyfy.api.DanyFyApi
+import com.danyfy.api.Playlist
+import com.danyfy.api.Track
+import com.danyfy.api.best
+import com.danyfy.engine.R
+import com.danyfy.host.android.DanyFyRuntime
 import com.music.spotui.data.entity.AlbumsModel
 import com.music.spotui.data.entity.ArtistOverviewModel
 import com.music.spotui.data.entity.ArtistTrackUi
@@ -45,13 +45,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.contentOrNull
 
 /**
- * The UI's data source, over [MyspotiApi]. Keeps the `Flow<Response<...>>` contract the
+ * The UI's data source, over [DanyFyApi]. Keeps the `Flow<Response<...>>` contract the
  * ViewModels use; every call maps the API's models to the UI's ones.
  */
 class Api constructor(
     private val context: android.content.Context = Graph.app,
 ) {
-    private val api: MyspotiApi get() = MyspotiRuntime.api
+    private val api: DanyFyApi get() = DanyFyRuntime.api
 
     private fun stableId(key: String): Int = key.hashCode() and 0x7fffffff
 
@@ -189,7 +189,7 @@ class Api constructor(
      * the one kept from the last launch included, without waiting for the page to load.
      */
     private suspend fun readyToRead(): Boolean =
-        api.ready.value || runCatching { app.myspoti.host.android.MyspotiRuntime.spotify.http.hasToken() }.getOrDefault(false) || ready()
+        api.ready.value || runCatching { com.danyfy.host.android.DanyFyRuntime.spotify.http.hasToken() }.getOrDefault(false) || ready()
 
     private fun ytmChosen(): Boolean = com.music.spotui.di.YtmRuntime.chosen
     private fun ytmSignedIn(): Boolean = ytmChosen() && com.music.spotui.di.YtmRuntime.signedIn
@@ -197,15 +197,15 @@ class Api constructor(
 
     private suspend fun readyForCatalog(): Boolean {
         if (ytmSignedIn()) return true
-        if (com.music.spotui.data.preferences.AccountProviderPref.id != app.myspoti.api.account.AccountProviders.SPOTIFY) {
-            return api.ready.value || runCatching { app.myspoti.host.android.MyspotiRuntime.spotify.http.hasToken() }.getOrDefault(false)
+        if (com.music.spotui.data.preferences.AccountProviderPref.id != com.danyfy.api.account.AccountProviders.SPOTIFY) {
+            return api.ready.value || runCatching { com.danyfy.host.android.DanyFyRuntime.spotify.http.hasToken() }.getOrDefault(false)
         }
         return readyToRead()
     }
 
     private fun ytmErrorMessage(t: Throwable): String = when (t) {
-        is app.myspoti.ytmusic.YtmUnavailableException -> context.getString(R.string.settings_ytm_unavailable)
-        is app.myspoti.api.account.SignedOut -> context.getString(R.string.settings_ytm_signed_out)
+        is com.danyfy.ytmusic.YtmUnavailableException -> context.getString(R.string.settings_ytm_unavailable)
+        is com.danyfy.api.account.SignedOut -> context.getString(R.string.settings_ytm_signed_out)
         else -> t.message ?: "error"
     }
 
@@ -290,7 +290,7 @@ class Api constructor(
         return LocalFileMatch.resolve(songs, LocalMusic.tracks(context))
     }
 
-    private fun episodeSong(e: app.myspoti.api.Episode): SongsModel {
+    private fun episodeSong(e: com.danyfy.api.Episode): SongsModel {
         val id = e.uri.substringAfterLast(':')
         val show = e.show?.name ?: "Podcast"
         return SongsModel(
@@ -366,7 +366,7 @@ class Api constructor(
      * (home shelves), then Spotify's new-release editorial playlists' albums.
      */
     suspend fun newReleases(): List<AlbumsModel> {
-        val feed = api.home.feed(app.myspoti.api.HomeFilter.MUSIC, itemsPerShelf = 30)
+        val feed = api.home.feed(com.danyfy.api.HomeFilter.MUSIC, itemsPerShelf = 30)
         val albums = feed.shelves.flatMap { it.items }.filter { it.kind == MediaKind.ALBUM }.distinctBy { it.uri }
         return albums.map { c ->
             AlbumsModel(spotifyId = c.uri.substringAfterLast(':'), id = stableId("album:${c.uri}"), artists = c.subtitle.orEmpty(),
@@ -376,7 +376,7 @@ class Api constructor(
 
     /** Artists the user follows (library "Artists" filter). */
     suspend fun getFollowedArtists(): List<ArtistsModel> {
-        if (com.music.spotui.data.preferences.AccountProviderPref.id != app.myspoti.api.account.AccountProviders.SPOTIFY && !api.ready.value) return emptyList()
+        if (com.music.spotui.data.preferences.AccountProviderPref.id != com.danyfy.api.account.AccountProviders.SPOTIFY && !api.ready.value) return emptyList()
         if (!ready()) return emptyList()
         val out = ArrayList<ArtistsModel>()
         var offset = 0
@@ -406,7 +406,7 @@ class Api constructor(
      * is read and its shows kept: the unfiltered list carries them whatever the filters are called.
      */
     suspend fun followedShows(): Result<List<LibraryEntry>> {
-        if (com.music.spotui.data.preferences.AccountProviderPref.id != app.myspoti.api.account.AccountProviders.SPOTIFY && !api.ready.value) return Result.success(emptyList())
+        if (com.music.spotui.data.preferences.AccountProviderPref.id != com.danyfy.api.account.AccountProviders.SPOTIFY && !api.ready.value) return Result.success(emptyList())
         if (!ready()) return Result.failure(IllegalStateException(notSignedIn()))
         val filtered = readShows(LibraryFilter.PODCASTS)
         val shows = if (filtered.getOrNull().isNullOrEmpty()) readShows(LibraryFilter.ALL).takeIf { it.isSuccess || filtered.isFailure } ?: filtered else filtered
@@ -425,8 +425,8 @@ class Api constructor(
      * (a show filed in a folder is only listed inside it), three levels down at most; failing on
      * a first page that fails.
      */
-    private suspend fun readShows(filter: LibraryFilter, folderUri: String? = null, depth: Int = 0): Result<List<app.myspoti.api.LibraryItem>> {
-        val out = ArrayList<app.myspoti.api.LibraryItem>()
+    private suspend fun readShows(filter: LibraryFilter, folderUri: String? = null, depth: Int = 0): Result<List<com.danyfy.api.LibraryItem>> {
+        val out = ArrayList<com.danyfy.api.LibraryItem>()
         val folders = ArrayList<String>()
         var offset = 0
         while (true) {
@@ -450,7 +450,7 @@ class Api constructor(
      * an hour, so opening the screen again asks nothing.
      */
     suspend fun getNewEpisodes(): List<SongsModel> {
-        if (com.music.spotui.data.preferences.AccountProviderPref.id != app.myspoti.api.account.AccountProviders.SPOTIFY && !api.ready.value) return emptyList()
+        if (com.music.spotui.data.preferences.AccountProviderPref.id != com.danyfy.api.account.AccountProviders.SPOTIFY && !api.ready.value) return emptyList()
         if (!ready()) return emptyList()
         newEpisodes?.let { (at, list) -> if (System.currentTimeMillis() - at < NEW_EPISODES_TTL_MS) return list }
         val shows = getFollowedShows().filter { it.spotifyId.startsWith(SHOW_PREFIX) }.map { it.spotifyId.removePrefix(SHOW_PREFIX) }
@@ -535,7 +535,7 @@ class Api constructor(
             )
             return@flow
         }
-        if (com.music.spotui.data.preferences.AccountProviderPref.id != app.myspoti.api.account.AccountProviders.SPOTIFY && !api.ready.value) {
+        if (com.music.spotui.data.preferences.AccountProviderPref.id != com.danyfy.api.account.AccountProviders.SPOTIFY && !api.ready.value) {
             if (cached == null) emit(Response.Error(notSignedIn()))
             return@flow
         }
@@ -634,7 +634,7 @@ class Api constructor(
     /**
      * The show page: header and rows in one flow, so the screen has a single loading state.
      *
-     * A podcast answers [app.myspoti.api.Podcasts.episodes]; a book answers nothing there and
+     * A podcast answers [com.danyfy.api.Podcasts.episodes]; a book answers nothing there and
      * only has chapters, which is why its page used to show a cover and a title and nothing
      * else (B13).
      */
@@ -646,7 +646,7 @@ class Api constructor(
         val rows = ArrayList<SongsModel>()
         var failure: Throwable? = null
         var audiobook = false
-        var book: app.myspoti.api.Audiobook? = null
+        var book: com.danyfy.api.Audiobook? = null
 
         try {
             var offset = 0
@@ -694,8 +694,8 @@ class Api constructor(
 
     private fun pageOf(
         showId: String,
-        head: app.myspoti.api.Show?,
-        book: app.myspoti.api.Audiobook?,
+        head: com.danyfy.api.Show?,
+        book: com.danyfy.api.Audiobook?,
         rows: List<SongsModel>,
         audiobook: Boolean,
     ): ShowPage {
@@ -708,7 +708,7 @@ class Api constructor(
             publisher = head?.publisher?.takeIf { it.isNotBlank() }
                 ?: book?.authors?.joinToString(", ").orEmpty(),
             coverUri = cover,
-            description = head?.description ?: book?.description?.let { app.myspoti.spotify.stripHtml(it) }.orEmpty(),
+            description = head?.description ?: book?.description?.let { com.danyfy.spotify.stripHtml(it) }.orEmpty(),
             rating = head?.rating ?: 0.0,
             saved = head?.saved == true,
             authors = book?.authors.orEmpty(),
@@ -731,7 +731,7 @@ class Api constructor(
      */
     suspend fun setEpisodePlayed(episodeUri: String, played: Boolean) {
         if (episodeUri.isBlank()) return
-        MyspotiRuntime.spotify.raw.service(
+        DanyFyRuntime.spotify.raw.service(
             "CollectionPlatformAPI",
             if (played) "add" else "remove",
             kotlinx.serialization.json.JsonPrimitive(MARKED_FINISHED),
@@ -744,7 +744,7 @@ class Api constructor(
         if (!ready()) return emptySet()
         // The page's get() throws on an empty set: that simply means nothing is marked.
         val raw = runCatching {
-            MyspotiRuntime.spotify.raw.service(
+            DanyFyRuntime.spotify.raw.service(
                 "CollectionPlatformAPI", "get", kotlinx.serialization.json.JsonPrimitive(MARKED_FINISHED),
             )
         }.getOrNull()
@@ -863,7 +863,7 @@ class Api constructor(
             avatarImage = avatar,
             topTracks = top.map { (song, plays) -> ArtistTrackUi(song, plays) },
             // Newest first, by year at this point (a popular release may carry its year alone).
-            popularReleases = app.myspoti.api.Releases.newestFirst(page.popularReleases, emptyList()).map(::albumOf),
+            popularReleases = com.danyfy.api.Releases.newestFirst(page.popularReleases, emptyList()).map(::albumOf),
             appearsOn = page.appearsOn.map(::albumOf),
             relatedArtists = page.related.map(::artistOf),
         )
@@ -872,7 +872,7 @@ class Api constructor(
         // The overview carries only part of the discography: the whole list follows.
         // Every page of it (big artists have hundreds of singles), up to a sane cap.
         val all = runCatching {
-            val out = ArrayList<app.myspoti.api.Album>()
+            val out = ArrayList<com.danyfy.api.Album>()
             val first = firstReleases.second.await()
             var offset: Int? = if (first != null) { out += first.items; first.nextOffset.takeIf { first.items.isNotEmpty() } } else 0
             while (offset != null && out.size < DISCOGRAPHY_MAX) {
@@ -884,7 +884,7 @@ class Api constructor(
             out
         }.getOrNull().orEmpty()
         // Shown again when the discography adds releases or puts them in their real order (its dates are full ones).
-        val merged = app.myspoti.api.Releases.newestFirst(page.popularReleases, all).map(::albumOf)
+        val merged = com.danyfy.api.Releases.newestFirst(page.popularReleases, all).map(::albumOf)
         if (merged != model.popularReleases) {
             val full = model.copy(popularReleases = merged)
             ArtistCache.map[uri] = System.currentTimeMillis() to full
@@ -979,7 +979,7 @@ class Api constructor(
      * with [full] (a pull-to-refresh), every page is read.
      */
     suspend fun getLikedPage(full: Boolean = false): Flow<Response<ContextPageModel>> = flow {
-        val collectionUri = if (ytmChosen()) "${app.myspoti.ytmusic.Ytm.PROVIDER}:collection:tracks" else "spotify:collection:tracks"
+        val collectionUri = if (ytmChosen()) "${com.danyfy.ytmusic.Ytm.PROVIDER}:collection:tracks" else "spotify:collection:tracks"
         fun page(tracks: List<SongsModel>, complete: Boolean) = ContextPageModel(
             uri = collectionUri,
             type = "liked",
@@ -1086,7 +1086,7 @@ class Api constructor(
         api.library.likedTracks(0, 50).items.map { songOf(it.track).copy(addedAt = it.addedAt.orEmpty()) }
 
     private suspend fun allLiked(onPage: suspend (List<SongsModel>) -> Unit): List<SongsModel> {
-        fun songs(p: app.myspoti.api.Page<app.myspoti.api.SavedTrack>) = p.items.map { songOf(it.track).copy(addedAt = it.addedAt.orEmpty()) }
+        fun songs(p: com.danyfy.api.Page<com.danyfy.api.SavedTrack>) = p.items.map { songOf(it.track).copy(addedAt = it.addedAt.orEmpty()) }
         val first = api.library.likedTracks(0, LIKED_PAGE)
         return PagedFetch.inOrder(songs(first), first.total, LIKED_PAGE, fetch = { o -> songs(api.library.likedTracks(o, LIKED_PAGE)) }, onBatch = onPage)
     }
@@ -1140,7 +1140,7 @@ class Api constructor(
         }.getOrElse {
             if (it is CancellationException) throw it
             if (ytmChosen()) com.music.spotui.di.YtmRuntime.noteError(it)
-            if (saved == null) emit(Response.Error(if (it is app.myspoti.ytmusic.YtmUnavailableException) ytmErrorMessage(it) else context.getString(R.string.album_not_found)))
+            if (saved == null) emit(Response.Error(if (it is com.danyfy.ytmusic.YtmUnavailableException) ytmErrorMessage(it) else context.getString(R.string.album_not_found)))
             return@flow
         }
         if (ytmSignedIn()) com.music.spotui.di.YtmRuntime.noteAvailable()
@@ -1187,10 +1187,10 @@ class Api constructor(
      */
     suspend fun getPlaylistPage(playlistId: String, force: Boolean = false): Flow<Response<ContextPageModel>> = flow {
         emit(Response.Loading())
-        val isYtm = playlistId.startsWith("${app.myspoti.ytmusic.Ytm.PROVIDER}:") || (!playlistId.contains(':') && ytmChosen())
+        val isYtm = playlistId.startsWith("${com.danyfy.ytmusic.Ytm.PROVIDER}:") || (!playlistId.contains(':') && ytmChosen())
         val uri = when {
             playlistId.contains(':') -> playlistId
-            isYtm -> "${app.myspoti.ytmusic.Ytm.PROVIDER}:playlist:$playlistId"
+            isYtm -> "${com.danyfy.ytmusic.Ytm.PROVIDER}:playlist:$playlistId"
             else -> "spotify:playlist:$playlistId"
         }
         if (isYtm) {
@@ -1249,7 +1249,7 @@ class Api constructor(
                     if (it is CancellationException) throw it
                     com.music.spotui.di.YtmRuntime.noteError(it)
                     Log.e("Api", "getPlaylistPage(ytm) failed", it)
-                    emit(Response.Error(if (it is app.myspoti.ytmusic.YtmUnavailableException) ytmErrorMessage(it) else context.getString(R.string.playlist_not_found)))
+                    emit(Response.Error(if (it is com.danyfy.ytmusic.YtmUnavailableException) ytmErrorMessage(it) else context.getString(R.string.playlist_not_found)))
                 },
             )
             return@flow
@@ -1340,7 +1340,7 @@ class Api constructor(
 
     // ── Library ──
 
-    private fun entryOf(item: app.myspoti.api.LibraryItem): LibraryEntry? = when (item.kind) {
+    private fun entryOf(item: com.danyfy.api.LibraryItem): LibraryEntry? = when (item.kind) {
         MediaKind.FOLDER -> LibraryEntry(
             spotifyId = item.uri, name = item.name,
             subtitle = context.getString(R.string.create_menu_item_folder_title) + " • " +
@@ -1359,7 +1359,7 @@ class Api constructor(
         else -> null
     }
 
-    private suspend fun libraryLevel(folderUri: String?, filter: LibraryFilter = LibraryFilter.ALL): List<app.myspoti.api.LibraryItem> {
+    private suspend fun libraryLevel(folderUri: String?, filter: LibraryFilter = LibraryFilter.ALL): List<com.danyfy.api.LibraryItem> {
         val first = api.library.items(filter = filter, folderUri = folderUri, offset = 0, limit = 50)
         // 40 pages at most, as before (2,000 items); the rest four at a time instead of one by one.
         return PagedFetch.inOrder(first.items, minOf(first.total, 40 * 50), 50,
@@ -1389,7 +1389,7 @@ class Api constructor(
             )
             return@flow
         }
-        if (com.music.spotui.data.preferences.AccountProviderPref.id != app.myspoti.api.account.AccountProviders.SPOTIFY && !api.ready.value) {
+        if (com.music.spotui.data.preferences.AccountProviderPref.id != com.danyfy.api.account.AccountProviders.SPOTIFY && !api.ready.value) {
             if (HomeCache.library == null) emit(Response.Error(notSignedIn()))
             return@flow
         }
@@ -1429,7 +1429,7 @@ class Api constructor(
             )
             return@flow
         }
-        if (com.music.spotui.data.preferences.AccountProviderPref.id != app.myspoti.api.account.AccountProviders.SPOTIFY && !api.ready.value) {
+        if (com.music.spotui.data.preferences.AccountProviderPref.id != com.danyfy.api.account.AccountProviders.SPOTIFY && !api.ready.value) {
             if (HomeCache.libraryRoot == null) emit(Response.Error(notSignedIn()))
             return@flow
         }
@@ -1443,7 +1443,7 @@ class Api constructor(
     /** The folders and playlists inside one library folder. */
     suspend fun getLibraryFolder(folderUri: String): Flow<Response<List<LibraryEntry>>> = flow {
         HomeCache.folders[folderUri]?.let { emit(Response.Success(it)) } ?: emit(Response.Loading())
-        if (com.music.spotui.data.preferences.AccountProviderPref.id != app.myspoti.api.account.AccountProviders.SPOTIFY && !api.ready.value) {
+        if (com.music.spotui.data.preferences.AccountProviderPref.id != com.danyfy.api.account.AccountProviders.SPOTIFY && !api.ready.value) {
             if (HomeCache.folders[folderUri] == null) emit(Response.Error(notSignedInForAccount()))
             return@flow
         }
@@ -1551,7 +1551,7 @@ class Api constructor(
                             durationMs = meta.durationMs,
                             cover = meta.cover,
                         )?.let { ext ->
-                            app.myspoti.api.Canvas("ext:$id", ext.url, ext.type)
+                            com.danyfy.api.Canvas("ext:$id", ext.url, ext.type)
                         } ?: spotifyErr?.let { throw it }
                     } else {
                         spotifyErr?.let { throw it }

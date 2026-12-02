@@ -49,7 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import app.myspoti.engine.R
+import com.danyfy.engine.R
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.music.spotui.data.entity.SongsModel
@@ -399,7 +399,7 @@ internal fun openEpisodeShow(navController: androidx.navigation.NavController, c
     if (!episodeUri.startsWith("spotify:episode:")) return
     kotlinx.coroutines.MainScope().launch {
         val show = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { app.myspoti.host.android.MyspotiRuntime.api.podcasts.episode(episodeUri).show }.getOrNull()
+            runCatching { com.danyfy.host.android.DanyFyRuntime.api.podcasts.episode(episodeUri).show }.getOrNull()
         } ?: return@launch
         val id = show.uri.substringAfterLast(':').takeIf { it.isNotBlank() } ?: return@launch
         runCatching { navController.navigate(com.music.spotui.ui.navigation.showRoute(id, show.name.ifBlank { showName })) }

@@ -6,8 +6,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.myspoti.power.EnergyPolicy
-import app.myspoti.power.EnergySettings
+import com.danyfy.power.EnergyPolicy
+import com.danyfy.power.EnergySettings
 import com.bumptech.glide.Glide
 import com.music.spotui.data.DataSaver
 import com.music.spotui.data.preferences.isCanvasWifiOnly

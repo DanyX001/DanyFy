@@ -33,9 +33,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.myspoti.engine.R
-import app.myspoti.host.android.MyspotiRuntime
-import app.myspoti.host.android.SavedAccount
+import com.danyfy.engine.R
+import com.danyfy.host.android.DanyFyRuntime
+import com.danyfy.host.android.SavedAccount
 import com.music.spotui.di.Graph
 import com.music.spotui.di.SessionActions
 import com.music.spotui.ui.immersive.Immersive
@@ -65,9 +65,9 @@ fun AccountsList(onLeave: () -> Unit = {}) {
     val look = accountsLook()
     val ctx = LocalContext.current
     androidx.compose.runtime.LaunchedEffect(Unit) { com.music.spotui.data.api.ProfileCache.ensure(ctx) }
-    val host = MyspotiRuntime.host
+    val host = DanyFyRuntime.host
     val list by host.accounts.list.collectAsStateWithLifecycle()
-    val livePlan by app.myspoti.spotify.AccountPlan.premium.collectAsStateWithLifecycle()
+    val livePlan by com.danyfy.spotify.AccountPlan.premium.collectAsStateWithLifecycle()
     var switchTo by remember { mutableStateOf<SavedAccount?>(null) }
     var remove by remember { mutableStateOf<SavedAccount?>(null) }
     var addSingle by remember { mutableStateOf(false) }
@@ -180,7 +180,7 @@ fun AccountsList(onLeave: () -> Unit = {}) {
 fun currentAccountDetail(): String {
     val ctx = LocalContext.current
     androidx.compose.runtime.LaunchedEffect(Unit) { com.music.spotui.data.api.ProfileCache.ensure(ctx) }
-    val list by MyspotiRuntime.host.accounts.list.collectAsStateWithLifecycle()
+    val list by DanyFyRuntime.host.accounts.list.collectAsStateWithLifecycle()
     val activeName = com.music.spotui.data.api.ProfileCache.name?.takeIf { it.isNotBlank() }
         ?: list.current?.name?.takeIf { it.isNotBlank() }
     return activeName ?: stringResource(R.string.accounts_switch_row_detail)
@@ -191,7 +191,7 @@ fun currentAccountDetail(): String {
 fun switchAccountDetail(): String {
     val ctx = LocalContext.current
     androidx.compose.runtime.LaunchedEffect(Unit) { com.music.spotui.data.api.ProfileCache.ensure(ctx) }
-    val list by MyspotiRuntime.host.accounts.list.collectAsStateWithLifecycle()
+    val list by DanyFyRuntime.host.accounts.list.collectAsStateWithLifecycle()
     val activeName = com.music.spotui.data.api.ProfileCache.name?.takeIf { it.isNotBlank() }
         ?: list.current?.name?.takeIf { it.isNotBlank() }
     return activeName ?: stringResource(R.string.accounts_switch_row_detail)

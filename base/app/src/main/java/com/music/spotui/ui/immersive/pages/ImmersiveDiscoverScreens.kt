@@ -34,10 +34,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.navigation.NavController
-import app.myspoti.api.TopContent
-import app.myspoti.api.best
-import app.myspoti.engine.R
-import app.myspoti.host.android.MyspotiRuntime
+import com.danyfy.api.TopContent
+import com.danyfy.api.best
+import com.danyfy.engine.R
+import com.danyfy.host.android.DanyFyRuntime
 import com.music.spotui.data.api.TopStats
 import com.music.spotui.data.local.ListenHistory
 import com.music.spotui.di.Graph
@@ -67,7 +67,7 @@ import kotlinx.coroutines.withContext
 fun ImmersiveNewReleasesScreen(navController: NavController) {
     val followed by produceState<List<ReleaseTile>?>(null) {
         value = runCatching {
-            MyspotiRuntime.api.home.whatsNew(0, 50).items.map { a ->
+            DanyFyRuntime.api.home.whatsNew(0, 50).items.map { a ->
                 ReleaseTile(a.uri.substringAfterLast(':'), a.name, a.artists.joinToString(", ") { it.name },
                     a.images.best(300)?.url.orEmpty(), listOfNotNull(a.type.lowercase().replaceFirstChar { it.uppercase() }, a.releaseDate?.take(10)).joinToString(" • "),
                     a.uri.split(':').getOrElse(1) { "album" })

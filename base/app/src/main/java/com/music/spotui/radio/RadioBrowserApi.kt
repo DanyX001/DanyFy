@@ -68,7 +68,7 @@ object RadioBrowserApi {
         "https://de2.api.radio-browser.info",
     )
     private const val CURATED_PREFIX = "curated-"
-    private const val USER_AGENT = "Myspoti/1.0 (Live Radio module; +https://github.com/kota-zo/myspoti)"
+    private const val USER_AGENT = "DanyFy/1.0 (Live Radio module; +https://github.com/DanyX001/DanyFy)"
     private val UUID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
     private val SPACE_RE = Regex("\\s+")
 
@@ -390,7 +390,7 @@ object RadioBrowserApi {
         val uri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return false
         val schemeOk = uri.scheme.equals("https", ignoreCase = true) || uri.scheme.equals("http", ignoreCase = true)
         val host = uri.host ?: return false
-        return schemeOk && host.isNotBlank() && uri.rawUserInfo == null && !app.myspoti.extensions.SafeNet.isPrivateHost(host)
+        return schemeOk && host.isNotBlank() && uri.rawUserInfo == null && !com.danyfy.extensions.SafeNet.isPrivateHost(host)
     }
 
     /** Whether [streamUrl] is an HLS playlist by its address alone (.m3u8, any case, query left aside). */

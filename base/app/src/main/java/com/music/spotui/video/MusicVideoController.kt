@@ -5,7 +5,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import android.util.AtomicFile
-import app.myspoti.power.EnergySettings
+import com.danyfy.power.EnergySettings
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.media3.common.MediaItem
@@ -18,8 +18,8 @@ import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.dash.manifest.DashManifestParser
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.music.spotui.di.Graph
-import app.myspoti.host.android.Logbook
-import app.myspoti.host.android.MyspotiRuntime
+import com.danyfy.host.android.Logbook
+import com.danyfy.host.android.DanyFyRuntime
 import com.music.spotui.di.SongPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -399,7 +399,7 @@ object MusicVideoController {
                 // YouTube files as an ordinary video can be it (Bu$hi's "6 O'clock").
                 val spotifyHasVideo = async(Dispatchers.IO) {
                     kotlinx.coroutines.withTimeoutOrNull(4_000) {
-                        runCatching { MyspotiRuntime.api.catalog.track("spotify:track:$trackId").hasVideo }.getOrNull()
+                        runCatching { DanyFyRuntime.api.catalog.track("spotify:track:$trackId").hasVideo }.getOrNull()
                     } ?: false
                 }
                 val candidates = withContext(Dispatchers.IO) {

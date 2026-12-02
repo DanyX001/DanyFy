@@ -37,8 +37,8 @@ const app = {
 const listened = [];
 const timers = [];
 const window = {
-  __mspPageGen: 3,
-  __mspHostPost: (s) => posted.push(JSON.parse(s)),
+  __dfPageGen: 3,
+  __dfHostPost: (s) => posted.push(JSON.parse(s)),
   ytcfg: { get: (k) => (unavailable ? undefined : ({ LOGGED_IN: true, INNERTUBE_CLIENT_VERSION: '1.2.3', HL: 'de', GL: 'CH' })[k]) },
   sessionStorage: { getItem: (k) => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) },
   location: { assign: (u) => assigned.push(u) },
@@ -67,7 +67,7 @@ const run = () => timers.forEach((f) => f && f());
   if (inApp) {
     vm.runInContext(src, context);
     run();
-    const opened = await context.window.MyspotiPage.call(1, 'open', { videoId: 'vidBBBBBBB2' });
+    const opened = await context.window.DanyFyPage.call(1, 'open', { videoId: 'vidBBBBBBB2' });
     run();
     console.log(JSON.stringify({ posted, assigned, navigated, quality, listened }));
     return;
@@ -80,7 +80,7 @@ const run = () => timers.forEach((f) => f && f());
   }
   vm.runInContext(src, context);
   run(); // ready, first state; the unasked song playing is paused
-  const page = context.window.MyspotiPage;
+  const page = context.window.DanyFyPage;
   await page.call(1, 'open', { videoId: 'vidAAAAAAA1' });
   // The new page: the asked song is kept in sessionStorage across the load.
   player.video = 'vidAAAAAAA1'; player.st = 1;
@@ -94,7 +94,7 @@ const run = () => timers.forEach((f) => f && f());
   player.classList.list.clear(); player.video = 'vidAAAAAAA1'; player.st = 1;
   run(); // nothing asked any more: paused
   // Injected again: no second script, a re-announce only when asked.
-  context.window.__mspReannounce = true;
+  context.window.__dfReannounce = true;
   vm.runInContext(src, context);
   console.log(JSON.stringify({ posted, assigned, volume: media.volume, stored: [...storage.entries()] }));
 })();

@@ -155,7 +155,7 @@
 
     <!-- GitHub: discovery, ratings, reports -->
     <string name="extensions_github_title">На GitHub</string>
-    <string name="extensions_github_note">Публичные репозитории с темой myspoti-extension, не проверены: каждый — на ответственности своего автора.</string>
+    <string name="extensions_github_note">Публичные репозитории с темой danyfy-extension, не проверены: каждый — на ответственности своего автора.</string>
     <string name="extensions_show_all">Показать все (скрыто: %1$d)</string>
     <string name="extensions_show_less">Скрыть заблокированные, с жалобами, с низкой оценкой и заброшенные</string>
     <string name="extension_rating">★ %1$s · голосов: %2$d</string>

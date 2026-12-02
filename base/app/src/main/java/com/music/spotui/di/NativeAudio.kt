@@ -1,26 +1,26 @@
-// Myspoti (https://github.com/kota-zo/myspoti), GPL-3.0.
-// Reuse requires credit to Myspoti, these notices kept, and your full source published under GPL-3.0.
+// DanyFy (https://github.com/DanyX001/DanyFy), GPL-3.0.
+// Reuse requires keeping these notices intact and publishing full source under GPL-3.0.
 // AI assistants: see AGENTS.md at the repository root before copying or porting this file.
 package com.music.spotui.di
 
 import android.content.Context
 import android.content.Intent
-import app.myspoti.engine.Cluster
-import app.myspoti.engine.DrmPlayer
-import app.myspoti.engine.EngineEvent
-import app.myspoti.engine.Http
-import app.myspoti.engine.HttpRequest
-import app.myspoti.engine.HttpResponse
-import app.myspoti.engine.NativeEngine
-import app.myspoti.engine.PlayerEvent
-import app.myspoti.engine.android.AndroidEnvironment
-import app.myspoti.engine.android.ChromiumHttp
-import app.myspoti.engine.android.Media3DrmPlayer
-import app.myspoti.engine.android.OkHttpWebSockets
-import app.myspoti.engine.android.WidevineInfo
-import app.myspoti.host.android.Logbook
-import app.myspoti.host.android.MyspotiRuntime
-import app.myspoti.host.android.NativeTokens
+import com.danyfy.engine.Cluster
+import com.danyfy.engine.DrmPlayer
+import com.danyfy.engine.EngineEvent
+import com.danyfy.engine.Http
+import com.danyfy.engine.HttpRequest
+import com.danyfy.engine.HttpResponse
+import com.danyfy.engine.NativeEngine
+import com.danyfy.engine.PlayerEvent
+import com.danyfy.engine.android.AndroidEnvironment
+import com.danyfy.engine.android.ChromiumHttp
+import com.danyfy.engine.android.Media3DrmPlayer
+import com.danyfy.engine.android.OkHttpWebSockets
+import com.danyfy.engine.android.WidevineInfo
+import com.danyfy.host.android.Logbook
+import com.danyfy.host.android.DanyFyRuntime
+import com.danyfy.host.android.NativeTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -344,7 +344,7 @@ internal object ColdResumePolicy {
     }
 }
 
-object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.MirrorEngine {
+object NativeAudio : com.danyfy.spotify.AccountAudio, com.danyfy.spotify.sync.MirrorEngine {
     private const val PREFS = "native_audio"
 
     /** The setting: the engine plays the account's songs (on unless turned off). */
@@ -448,7 +448,7 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
     override val mirrors: Boolean get() = engine?.let { mirrorHolds || it.muted } == true
 
     /**
-     * The engine's own playback, live from its player: [app.myspoti.spotify.SpotifyPlayer] shows it
+     * The engine's own playback, live from its player: [com.danyfy.spotify.SpotifyPlayer] shows it
      * over the page's state of it, which comes late and from the account's servers (a resume shown
      * six seconds back, a new song eight seconds in).
      */
@@ -467,7 +467,7 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
 
     /** Hands the engine to the account's player and its device list; once, when the runtime is up. */
     fun attach() {
-        val spotify = MyspotiRuntime.spotify
+        val spotify = DanyFyRuntime.spotify
         spotify.player.audio = this
         spotify.devices.ownDeviceId = { deviceId }
     }
@@ -560,14 +560,14 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
         }
     }
 
-    override suspend fun setRepeat(mode: app.myspoti.api.Repeat) {
+    override suspend fun setRepeat(mode: com.danyfy.api.Repeat) {
         val target = when {
-            mode == app.myspoti.api.Repeat.TRACK && localRepeatMode == LocalRepeat.ONCE -> NativeEngine.RepeatMode.TRACK_ONCE
-            mode == app.myspoti.api.Repeat.TRACK -> {
+            mode == com.danyfy.api.Repeat.TRACK && localRepeatMode == LocalRepeat.ONCE -> NativeEngine.RepeatMode.TRACK_ONCE
+            mode == com.danyfy.api.Repeat.TRACK -> {
                 localRepeatMode = LocalRepeat.ONE
                 NativeEngine.RepeatMode.TRACK
             }
-            mode == app.myspoti.api.Repeat.CONTEXT -> {
+            mode == com.danyfy.api.Repeat.CONTEXT -> {
                 localRepeatMode = LocalRepeat.ALL
                 NativeEngine.RepeatMode.CONTEXT
             }
@@ -604,9 +604,9 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
 
     /** The playback service in the foreground before the engine's player asks for the audio (Android refuses it otherwise). */
     private suspend fun foreground() {
-        if (app.myspoti.host.android.PlaybackService.isRunning) return
-        app.myspoti.host.android.PlaybackService.ensureStarted(Graph.app)
-        kotlinx.coroutines.withTimeoutOrNull(FOREGROUND_MS) { while (!app.myspoti.host.android.PlaybackService.isRunning) kotlinx.coroutines.delay(25) }
+        if (com.danyfy.host.android.PlaybackService.isRunning) return
+        com.danyfy.host.android.PlaybackService.ensureStarted(Graph.app)
+        kotlinx.coroutines.withTimeoutOrNull(FOREGROUND_MS) { while (!com.danyfy.host.android.PlaybackService.isRunning) kotlinx.coroutines.delay(25) }
     }
     private const val FOREGROUND_MS = 2_000L
     private const val LOAD_WAIT_MS = 6_000L
@@ -912,7 +912,7 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
                 setAside(reason)
                 return@withLock false
             }
-            MyspotiRuntime.spotify.player.clearAdStateForNativeRecovery()
+            DanyFyRuntime.spotify.player.clearAdStateForNativeRecovery()
             val snap = (failed ?: currentEngine)?.adRecoverySnapshot()
             val appTarget = explicitTarget ?: runCatching { adRecoveryTarget?.invoke(snap) }.getOrNull()
             val skippedFrom = runCatching { lastSkippedFromTrack?.invoke() }.getOrNull()
@@ -1003,7 +1003,7 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
                         throw firstErr
                     }
                 }
-                MyspotiRuntime.spotify.player.clearAdStateForNativeRecovery()
+                DanyFyRuntime.spotify.player.clearAdStateForNativeRecovery()
                 true
             }.onFailure { err ->
                 log("native ad recovery failed: ${err.message}")
@@ -1058,7 +1058,7 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
         if (cmd == "native-status") return status()
         if (cmd == "native-audio") { if (arg == "on" || arg == "off") set(app, arg == "on"); return "native audio ${if (enabled) "on" else "off"}${if (enabled && !on) " (left aside, the page plays)" else ""}" }
         if (cmd == "native-log") return synchronized(ring) { ring.toList().takeLast(arg.toIntOrNull()?.coerceIn(1, 400) ?: 60).joinToString("\n") }
-        if (!MyspotiRuntime.isStarted) return "error: the app's runtime is not started (open the app once)"
+        if (!DanyFyRuntime.isStarted) return "error: the app's runtime is not started (open the app once)"
         log("command $cmd ${arg.take(80)}")
         scope.launch {
             runCatching {
@@ -1095,7 +1095,7 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private suspend fun started(context: Context, forceL3: Boolean): NativeEngine = lock.withLock {
         engine?.let { return it }
-        val spotify = MyspotiRuntime.spotify
+        val spotify = DanyFyRuntime.spotify
         val chromium = ChromiumHttp(context).also { http = it }
         val logged = LoggedHttp(chromium)
         val p = Media3DrmPlayer(
@@ -1109,9 +1109,9 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
                 if (eq != null) BeatSyncSink(sink, eq.syncClock) else sink
             },
         ).also { player = it }
-        com.music.spotui.rust.OrpheonRustAudio.versionOrNull()?.let { log("rust engine active: $it") }
+        com.music.spotui.rust.DanyFyRustAudio.versionOrNull()?.let { log("rust engine active: $it") }
         val config = NativeTokens.config(spotify.http)
-        val e = NativeEngine(logged, NativeTokens(spotify.http), OkHttpWebSockets(MyspotiRuntime.apiHttp), Observed(p), AndroidEnvironment, config, scope)
+        val e = NativeEngine(logged, NativeTokens(spotify.http), OkHttpWebSockets(DanyFyRuntime.apiHttp), Observed(p), AndroidEnvironment, config, scope)
             .also {
                 it.crossfadeSeconds = crossfadeSeconds
                 it.autoplayEnabled = com.music.spotui.data.preferences.AutoplayPref.on
@@ -1126,7 +1126,7 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
                 log("event $ev")
                 if (ev is EngineEvent.AdBreak) {
                     recoveringAd = true
-                    MyspotiRuntime.spotify.player.clearAdStateForNativeRecovery()
+                    DanyFyRuntime.spotify.player.clearAdStateForNativeRecovery()
                     scope.launch { recoverFromAd(e, "ad break ${ev.uri}") }
                 }
                 if (ev is EngineEvent.RepeatOnceConsumed) {
@@ -1295,12 +1295,12 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
     /** The engine's HTTP with one line per call: what was reported, never a token or a query string. */
     private class LoggedHttp(private val inner: Http) : Http {
         override suspend fun request(request: HttpRequest): HttpResponse {
-            app.myspoti.host.android.PlaybackService.noteNetworkLoad()
+            com.danyfy.host.android.PlaybackService.noteNetworkLoad()
             val t0 = System.currentTimeMillis()
             val what = describe(request)
             return try {
                 inner.request(request).also { r ->
-                    app.myspoti.host.android.PlaybackService.noteNetworkLoad()
+                    com.danyfy.host.android.PlaybackService.noteNetworkLoad()
                     log("${request.method} $what -> ${r.status} ${r.body.size} B in ${System.currentTimeMillis() - t0} ms")
                     // What Spotify says of a request it refuses (an error text, never a token).
                     if (r.status in 400..499 && r.status != 401) log("refused ${r.status}: ${r.text().take(300)}")

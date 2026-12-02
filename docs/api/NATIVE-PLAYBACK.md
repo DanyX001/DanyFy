@@ -400,7 +400,7 @@ no `:host-android`), so a Wear OS app can use it as is.
 |---|---|
 | `ChromiumHttp.kt` | `Http` on Chromium's stack: `android.net.http.HttpEngine` on Android 14+, Cronet from Play services before (as the relay's PlatformStack / CronetStack). Chromium writes Accept-Encoding and decodes. No X-Requested-With. Known deviation: Chromium refuses an upload without a type, so the licence POST gets `application/octet-stream` where the browser sent none. |
 | `OkHttpWebSockets.kt` | The dealer over OkHttp (neither Cronet nor HttpEngine has WebSockets). Known limitation: OkHttp's TLS fingerprint is not Chrome's. |
-| `SegmentDataSource.kt` | A Media3 `DataSource` over the same `Http`: `bytes=0-{offset-1}` first, then one seektable segment per range request, as the Web Player (section 6). The CDN URL with its token stays out of Media3 (private `myspoti-cdn://` URI). Falls back across the storage-resolve URLs. |
+| `SegmentDataSource.kt` | A Media3 `DataSource` over the same `Http`: `bytes=0-{offset-1}` first, then one seektable segment per range request, as the Web Player (section 6). The CDN URL with its token stays out of Media3 (private `danyfy-cdn://` URI). Falls back across the storage-resolve URLs. |
 | `Media3DrmPlayer.kt` | The `DrmPlayer`: ExoPlayer with a `ProgressiveMediaSource` + `FragmentedMp4Extractor` (the init chunk's `sidx` gives exact segment seeks; the seektable decides the ranges), a `DefaultDrmSessionManager` (multi-session) whose `MediaDrmCallback` calls the engine's `LicenceChannel` (blocking on Media3's DRM thread; raw Widevine both ways). Privacy mode: the application certificate is set as `serviceCertificate` before the first session. Positions every 250 ms; `Ended` from `STATE_ENDED`. Audio focus and becoming-noisy by Media3; a pause the player makes itself is reported through `onPlayerPause` so the caller sends a pause command. |
 | `AndroidEnvironment.kt` | Clock, random hex, `WidevineInfo` (security level and CDM version). |
 
@@ -419,8 +419,8 @@ the client token SpotifyHttp keeps, through `SpotifyHttp.credentials()`; identit
 Chrome fingerprint (user agent, `sec-ch-ua*` client hints through `EngineConfig.clientHints`).
 
 Debug entry (debug builds only, `app/src/debug/.../NativeDebug.kt`, via `TestControlReceiver`):
-`adb shell am broadcast -a app.myspoti.TEST -p app.myspoti.dev --es cmd native-play --es arg spotify:track:<id>`
-or `tools/myspoti-cli native-play spotify:track:<id>`; then `native-pause`, `native-resume`,
+`adb shell am broadcast -a com.danyfy.TEST -p com.danyfy.dev --es cmd native-play --es arg spotify:track:<id>`
+or `tools/danyfy-cli native-play spotify:track:<id>`; then `native-pause`, `native-resume`,
 `native-seek <ms>`, `native-next [uri]`, `native-prev`, `native-transfer`, `native-stop`,
 `native-status`, `native-log [n]`. Every step is a `native:` line in the Logbook.
 

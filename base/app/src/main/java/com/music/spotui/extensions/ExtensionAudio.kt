@@ -1,8 +1,8 @@
 package com.music.spotui.extensions
 
 import android.net.Uri
-import app.myspoti.extensions.AudioStream
-import app.myspoti.extensions.TrackInfo
+import com.danyfy.extensions.AudioStream
+import com.danyfy.extensions.TrackInfo
 import com.music.spotui.data.entity.SongsModel
 import com.music.spotui.data.local.LocalTrack
 import com.music.spotui.data.offline.OfflineStore
@@ -16,13 +16,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * The `audio-source` hook: a list's songs play in Myspoti's own player, like downloads, from
+ * The `audio-source` hook: a list's songs play in DanyFy's own player, like downloads, from
  * where an extension says their audio is (docs/extensions/API.md §3). Each song is a
- * `myspoti-ext://track/<id>?…` item; the player's data source ([resolve]) asks the extensions
+ * `danyfy-ext://track/<id>?…` item; the player's data source ([resolve]) asks the extensions
  * when it opens it, on its loading thread. A song no extension has audio for is played by Spotify.
  */
 object ExtensionAudio {
-    const val SCHEME = "myspoti-ext"
+    const val SCHEME = "danyfy-ext"
     /**
      * An answer is reused for seeks and replays a while, then asked again (addresses expire): at
      * most this long, less when the extension says when it expires ([AudioStream.expiresInMs]).
@@ -226,7 +226,7 @@ object ExtensionAudio {
         known[trackId]?.stream?.let { if (it.manifest != null) "dash" else "url ${it.mimeType ?: "untyped"}" }
 
     /**
-     * For the player's data source: the audio of a `myspoti-ext:` item, or null. Blocks.
+     * For the player's data source: the audio of a `danyfy-ext:` item, or null. Blocks.
      * [again]: the answer kept is dropped and the extensions are asked anew (its address was refused).
      * [ahead]: asked before the song plays (the extension is told so).
      */
@@ -301,14 +301,14 @@ object ExtensionAudio {
                 cached ?: withTimeoutOrNull(Extensions.PICK_AUDIO_MS + 1_000) { ask!!.await() }
             } finally { picking.decrementAndGet() } ?: run {
                 if (ask != null && !ask.isCompleted) {
-                    app.myspoti.host.android.Logbook.log("audio: no extension audio for ${picked.title} within ${(Extensions.PICK_AUDIO_MS + 1_000) / 1000} s: fallback handles it, answer is still awaited")
+                    com.danyfy.host.android.Logbook.log("audio: no extension audio for ${picked.title} within ${(Extensions.PICK_AUDIO_MS + 1_000) / 1000} s: fallback handles it, answer is still awaited")
                     awaited.add(pickedKey)
                     late.launch {
                         val s = try { runCatching { ask.await() }.getOrNull() } finally { awaited.remove(pickedKey) } ?: return@launch
                         keep(pickedKey, s)
                         withContext(Dispatchers.Main) { com.music.spotui.di.SongPlayer.extensionAnsweredLate(pickedKey) }
                     }
-                } else app.myspoti.host.android.Logbook.log("audio: no extension had ${picked.title}")
+                } else com.danyfy.host.android.Logbook.log("audio: no extension had ${picked.title}")
                 return false
             }
             keep(pickedKey, first)
@@ -316,7 +316,7 @@ object ExtensionAudio {
         // A newer tap answered meanwhile: nothing to build. The queue of a list of thousands (Liked
         // Songs) is built off the main thread: built on it, it held the screen until an ANR (#.money0).
         if (!withContext(Dispatchers.Main) { isLatest() }) {
-            app.myspoti.host.android.Logbook.log("audio: ${picked.title} answered after a newer pick, not played")
+            com.danyfy.host.android.Logbook.log("audio: ${picked.title} answered after a newer pick, not played")
             return true
         }
         val (list, at) = withContext(Dispatchers.Default) { AudioRoute.queue(songs, picked) }
@@ -324,7 +324,7 @@ object ExtensionAudio {
         return withContext(Dispatchers.Main) {
             isLatest().also {
                 if (it) LocalPlayer.play(tracks, at, shuffle = shuffle, context = context, contextUri = contextUri, startMs = startMs, continues = true)
-                else app.myspoti.host.android.Logbook.log("audio: ${picked.title} answered after a newer pick, not played")
+                else com.danyfy.host.android.Logbook.log("audio: ${picked.title} answered after a newer pick, not played")
             }
         }
     }
@@ -358,7 +358,7 @@ object ExtensionAudio {
         isLatest: () -> Boolean = { true }, shown: (SongsModel) -> Unit = {}, startMs: Long = 0L,
     ): Boolean {
         val list = AudioRoute.songsFor(trackId, songs) { lookup(trackId) }
-            ?: run { app.myspoti.host.android.Logbook.log("audio: $trackId not found in catalog, the extensions are not asked"); return false }
+            ?: run { com.danyfy.host.android.Logbook.log("audio: $trackId not found in catalog, the extensions are not asked"); return false }
         val picked = list.first { AudioRoute.trackKey(it) == trackId }
         if (songs?.any { AudioRoute.trackKey(it) == trackId } != true) shown(picked)
         return playList(list, picked, context, shuffle, contextUri, isLatest, startMs)
@@ -389,7 +389,7 @@ object ExtensionAudio {
     /** The song's title, artists, album and length from the catalog, for a play that knows only its uri. */
     private suspend fun lookup(trackId: String): SongsModel? = runCatching {
         kotlinx.coroutines.withTimeout(LOOKUP_MS) {
-            val api = app.myspoti.host.android.MyspotiRuntime.api
+            val api = com.danyfy.host.android.DanyFyRuntime.api
             val lookupUri = if (':' in trackId) trackId else "spotify:track:$trackId"
             if (lookupUri.startsWith("spotify:")) api.ready.first { it }
             com.music.spotui.di.Graph.api.songOf(api.catalog.track(lookupUri))

@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="msp_previous">Precedente</string>
-    <string name="msp_play">Riproduci</string>
-    <string name="msp_pause">Pausa</string>
-    <string name="msp_next">Successivo</string>
-    <string name="msp_like">Mi piace</string>
-    <string name="msp_unlike">Non mi piace più</string>
-    <string name="msp_shuffle_on">Casuale attivo</string>
-    <string name="msp_shuffle_off">Casuale disattivo</string>
-    <string name="msp_channel_playback">Riproduzione</string>
-    <string name="msp_back_15">Indietro di 15 secondi</string>
-    <string name="msp_forward_15">Avanti di 15 secondi</string>
+    <string name="df_previous">Precedente</string>
+    <string name="df_play">Riproduci</string>
+    <string name="df_pause">Pausa</string>
+    <string name="df_next">Successivo</string>
+    <string name="df_like">Mi piace</string>
+    <string name="df_unlike">Non mi piace più</string>
+    <string name="df_shuffle_on">Casuale attivo</string>
+    <string name="df_shuffle_off">Casuale disattivo</string>
+    <string name="df_channel_playback">Riproduzione</string>
+    <string name="df_back_15">Indietro di 15 secondi</string>
+    <string name="df_forward_15">Avanti di 15 secondi</string>
 </resources>

@@ -61,8 +61,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import app.myspoti.engine.R
-import app.myspoti.host.android.MyspotiRuntime
+import com.danyfy.engine.R
+import com.danyfy.host.android.DanyFyRuntime
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.music.spotui.data.api.Response
@@ -103,7 +103,7 @@ fun AddSongsScreen(page: ContextPageModel, onClose: (added: Boolean) -> Unit) {
         suggestions = null
         val skip = (inList + added + seen).map { "spotify:track:$it" }
         val got = withContext(Dispatchers.IO) {
-            runCatching { MyspotiRuntime.api.playlists.recommended(page.uri, limit = SUGGESTIONS, skip = skip) }
+            runCatching { DanyFyRuntime.api.playlists.recommended(page.uri, limit = SUGGESTIONS, skip = skip) }
                 .getOrDefault(emptyList()).map(Graph.api::songOf)
         }.filter { it.spotifyTrackId !in inList }
         got.forEach { seen += it.spotifyTrackId }

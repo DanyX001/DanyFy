@@ -1,10 +1,10 @@
 /*
  * Adapted from BitChord (https://github.com/kushagrasinghx/BitChord), GPL-3.0-or-later,
  * app/src/main/java/com/music/bitchord/playback/EqualizerProcessor.kt at b690dc1.
- * Modified for Myspoti, 2026-10.
+ * Modified for DanyFy, 2026-10.
  *
  * Changes: the trapezoidal state-variable sections (shelves at both ends, bells between),
- * their coefficients and the gliding of a change are BitChord's; the bands are Myspoti's ten
+ * their coefficients and the gliding of a change are BitChord's; the bands are DanyFy's ten
  * (31 Hz to 16 kHz), the tone controls, balance and loudness stage are left out, the float
  * path and an exact copy when the curve is flat are added, and the limiter is a small one of
  * our own.
@@ -15,7 +15,7 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
-import com.music.spotui.rust.OrpheonRustAudio
+import com.music.spotui.rust.DanyFyRustAudio
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -87,7 +87,7 @@ class EqualizerProcessor(private val source: () -> EqTuning? = { Equalizer.curre
     private var release = 0f
     private var holdFrames = 0
     private var holdLeft = 0
-    private var rustHandle: Long = if (OrpheonRustAudio.available) OrpheonRustAudio.nativeEqCreate() else 0L
+    private var rustHandle: Long = if (DanyFyRustAudio.available) DanyFyRustAudio.nativeEqCreate() else 0L
     val syncClock = AudioSyncClock()
     private val beatEventsBuf = LongArray(16)
 
@@ -103,8 +103,8 @@ class EqualizerProcessor(private val source: () -> EqTuning? = { Equalizer.curre
         // Held 50 ms after a peak (longer than a period of the lowest band), then back up in about 200 ms.
         holdFrames = sampleRate / 20
         release = 1f - kotlin.math.exp(-1f / (0.2f * sampleRate))
-        if (OrpheonRustAudio.available && rustHandle == 0L) rustHandle = OrpheonRustAudio.nativeEqCreate()
-        if (rustHandle != 0L) OrpheonRustAudio.nativeEqConfigure(rustHandle, channels, sampleRate, float)
+        if (DanyFyRustAudio.available && rustHandle == 0L) rustHandle = DanyFyRustAudio.nativeEqCreate()
+        if (rustHandle != 0L) DanyFyRustAudio.nativeEqConfigure(rustHandle, channels, sampleRate, float)
         return inputAudioFormat
     }
 
@@ -116,7 +116,7 @@ class EqualizerProcessor(private val source: () -> EqTuning? = { Equalizer.curre
         val t = source()
         for (i in 0 until slots) currentGain[i] = t?.gainsDb?.get(i) ?: 0f
         currentPreamp = t?.preampDb ?: 0f
-        if (rustHandle != 0L) OrpheonRustAudio.nativeEqFlush(rustHandle, t?.gainsDb, currentPreamp)
+        if (rustHandle != 0L) DanyFyRustAudio.nativeEqFlush(rustHandle, t?.gainsDb, currentPreamp)
     }
 
     override fun onReset() {
@@ -124,8 +124,8 @@ class EqualizerProcessor(private val source: () -> EqTuning? = { Equalizer.curre
         BeatHapticsEngine.clearPending(syncClock.sourceToken)
         channels = 0; sampleRate = 0; state = FloatArray(0); frame = FloatArray(0)
         if (rustHandle != 0L) {
-            OrpheonRustAudio.nativeEqReset(rustHandle)
-            OrpheonRustAudio.nativeEqDestroy(rustHandle)
+            DanyFyRustAudio.nativeEqReset(rustHandle)
+            DanyFyRustAudio.nativeEqDestroy(rustHandle)
             rustHandle = 0L
         }
     }
@@ -140,7 +140,7 @@ class EqualizerProcessor(private val source: () -> EqTuning? = { Equalizer.curre
         if (frames == 0) return
         if (rustHandle != 0L && inputBuffer.isDirect) {
             val out = replaceOutputBuffer(frames * frameBytes)
-            if (out.isDirect && OrpheonRustAudio.nativeEqProcessDirect(
+            if (out.isDirect && DanyFyRustAudio.nativeEqProcessDirect(
                     rustHandle,
                     inputBuffer,
                     inputBuffer.position(),
@@ -213,7 +213,7 @@ class EqualizerProcessor(private val source: () -> EqTuning? = { Equalizer.curre
 
     private fun analyzeOutBufferForBeats(out: ByteBuffer, frames: Int) {
         if (!BeatHapticsEngine.needsPcm || rustHandle == 0L || !out.isDirect || frames <= 0) return
-        val maxStrength = OrpheonRustAudio.nativeDetectBeatsDirect(rustHandle, out, 0, frames)
+        val maxStrength = DanyFyRustAudio.nativeDetectBeatsDirect(rustHandle, out, 0, frames)
         if (maxStrength > 0) {
             drainAndDispatchBeats()
         }
@@ -221,7 +221,7 @@ class EqualizerProcessor(private val source: () -> EqTuning? = { Equalizer.curre
 
     private fun drainAndDispatchBeats() {
         if (rustHandle == 0L || sampleRate <= 0) return
-        val count = OrpheonRustAudio.nativeDrainBeatEvents(rustHandle, beatEventsBuf)
+        val count = DanyFyRustAudio.nativeDrainBeatEvents(rustHandle, beatEventsBuf)
         if (count <= 0) return
         val n = count.coerceAtMost(beatEventsBuf.size)
         for (i in 0 until n) {

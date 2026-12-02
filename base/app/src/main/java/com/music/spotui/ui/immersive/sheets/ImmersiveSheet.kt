@@ -2,7 +2,7 @@
  * Adapted from BitChord (https://github.com/kushagrasinghx/BitChord), GPL-3.0-or-later,
  * app/src/main/java/com/music/bitchord/ui/components/SongActionsSheet.kt (TintedSheet, ActionRow,
  * SheetTrackHeader, SheetHeading, GroupSeparator) and ArtworkBackdrop.kt at edc1e6f.
- * Modified for Myspoti, 2026-10.
+ * Modified for DanyFy, 2026-10.
  */
 package com.music.spotui.ui.immersive.sheets
 
@@ -79,7 +79,7 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.music.spotui.di.Palette
-import com.music.spotui.rust.OrpheonRustAudio
+import com.music.spotui.rust.DanyFyRustAudio
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -116,7 +116,7 @@ val LocalImmersiveRowStyle = staticCompositionLocalOf { ImmersiveRowStyle.Sheet 
 /**
  * A cover's colours made into a sheet tint: a deep wash of its dominant colour for the ground
  * and a brightened version for the accent. Without a cover ([imageUrl] null) the flat ground and
- * Myspoti's own accent. The first sight of a cover warms in; a known one is right on the first
+ * DanyFy's own accent. The first sight of a cover warms in; a known one is right on the first
  * frame, and "reduce motion" turns the fade into a cut.
  */
 @Composable
@@ -160,7 +160,7 @@ private fun rememberBlurredSheetWash(imageUrl: String?): ImageBitmap? {
     var wash by remember(resolved) { mutableStateOf(resolved?.let { sheetWashCache.get(it) }) }
     val scope = rememberCoroutineScope()
     DisposableEffect(resolved) {
-        if (resolved == null || !OrpheonRustAudio.available) {
+        if (resolved == null || !DanyFyRustAudio.available) {
             wash = null
             return@DisposableEffect onDispose {}
         }
@@ -177,7 +177,7 @@ private fun rememberBlurredSheetWash(imageUrl: String?): ImageBitmap? {
                     val h = work.height
                     val pixels = IntArray(w * h)
                     work.getPixels(pixels, 0, w, 0, 0, w, h)
-                    if (OrpheonRustAudio.nativeBlurArgb(pixels, w, h, WASH_BLUR_RADIUS)) {
+                    if (DanyFyRustAudio.nativeBlurArgb(pixels, w, h, WASH_BLUR_RADIUS)) {
                         Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
                     } else null
                 } finally {
@@ -251,7 +251,7 @@ fun ImmersiveSheet(
                                 .fillMaxHeight(WASH_FRACTION)
                                 .graphicsLayer { scaleX = 1.15f; scaleY = 1.15f; alpha = washAlpha },
                         )
-                    } else if (canBlur && !imageUrl.isNullOrBlank() && !OrpheonRustAudio.available) {
+                    } else if (canBlur && !imageUrl.isNullOrBlank() && !DanyFyRustAudio.available) {
                         GlideImage(
                             model = spotifyImageUrl(imageUrl) ?: imageUrl,
                             contentDescription = null,

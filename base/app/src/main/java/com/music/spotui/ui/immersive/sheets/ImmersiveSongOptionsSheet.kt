@@ -50,7 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import app.myspoti.engine.R
+import com.danyfy.engine.R
 import com.music.spotui.data.entity.SongsModel
 import com.music.spotui.di.Haptics
 import com.music.spotui.di.SongPlayer
@@ -272,19 +272,19 @@ fun ImmersiveSongOptionsSheet(
 
         val trackUri = "spotify:track:${song.spotifyTrackId}"
         val excluded by produceState<Boolean?>(null, trackUri) {
-            value = if (!hasId) null else runCatching { app.myspoti.host.android.MyspotiRuntime.api.extras.isExcludedFromTaste(listOf(trackUri)).single() }.getOrNull()
+            value = if (!hasId) null else runCatching { com.danyfy.host.android.DanyFyRuntime.api.extras.isExcludedFromTaste(listOf(trackUri)).single() }.getOrNull()
         }
         ImmersiveSheetRow(Icons.Rounded.Block, stringResource(if (excluded == true) R.string.include_taste else R.string.exclude_taste), enabled = hasId && excluded != null) {
             val exclude = excluded != true
-            app.myspoti.host.android.MyspotiRuntime.scope.launch {
-                runCatching { app.myspoti.host.android.MyspotiRuntime.api.extras.setExcludedFromTaste(trackUri, exclude) }
+            com.danyfy.host.android.DanyFyRuntime.scope.launch {
+                runCatching { com.danyfy.host.android.DanyFyRuntime.api.extras.setExcludedFromTaste(trackUri, exclude) }
             }
             Haptics.confirm()
             onDismiss()
         }
         val artistBan by produceState<Pair<String, Boolean>?>(null, trackUri) {
             if (!hasId) return@produceState
-            val api = app.myspoti.host.android.MyspotiRuntime.api
+            val api = com.danyfy.host.android.DanyFyRuntime.api
             value = runCatching {
                 val artist = api.catalog.track(trackUri).artists.first().uri
                 artist to api.extras.isArtistBanned(listOf(artist)).single()
@@ -292,8 +292,8 @@ fun ImmersiveSongOptionsSheet(
         }
         ImmersiveSheetRow(Icons.Rounded.Block, stringResource(if (artistBan?.second == true) R.string.artist_unban else R.string.artist_ban), enabled = artistBan != null) {
             val (artist, banned) = artistBan ?: return@ImmersiveSheetRow
-            app.myspoti.host.android.MyspotiRuntime.scope.launch {
-                runCatching { app.myspoti.host.android.MyspotiRuntime.api.extras.setArtistBanned(artist, !banned) }
+            com.danyfy.host.android.DanyFyRuntime.scope.launch {
+                runCatching { com.danyfy.host.android.DanyFyRuntime.api.extras.setArtistBanned(artist, !banned) }
             }
             toast(context.getString(if (banned) R.string.artist_unbanned else R.string.artist_banned, song.singer.substringBefore(",").trim()))
             Haptics.confirm()
@@ -302,12 +302,12 @@ fun ImmersiveSongOptionsSheet(
         if (song.url.startsWith("episode:")) {
             val episodeUri = "spotify:episode:" + song.url.removePrefix("episode:")
             val saved by produceState<Boolean?>(null, episodeUri) {
-                value = runCatching { app.myspoti.host.android.MyspotiRuntime.api.library.contains(listOf(episodeUri)).single() }.getOrNull()
+                value = runCatching { com.danyfy.host.android.DanyFyRuntime.api.library.contains(listOf(episodeUri)).single() }.getOrNull()
             }
             ImmersiveSheetRow(Icons.Rounded.Bookmark, stringResource(if (saved == true) R.string.episode_unsave else R.string.episode_save), enabled = saved != null) {
                 val save = saved != true
-                app.myspoti.host.android.MyspotiRuntime.scope.launch {
-                    runCatching { app.myspoti.host.android.MyspotiRuntime.api.podcasts.setEpisodeSaved(episodeUri, save) }
+                com.danyfy.host.android.DanyFyRuntime.scope.launch {
+                    runCatching { com.danyfy.host.android.DanyFyRuntime.api.podcasts.setEpisodeSaved(episodeUri, save) }
                 }
                 Haptics.confirm()
                 onDismiss()
@@ -334,7 +334,7 @@ fun ImmersiveSongOptionsSheet(
                 val appContext = context.applicationContext
                 val chooserTitle = context.getString(R.string.action_share_label)
                 onDismiss()
-                app.myspoti.host.android.MyspotiRuntime.scope.launch {
+                com.danyfy.host.android.DanyFyRuntime.scope.launch {
                     com.music.spotui.ui.components.ShareCard.share(appContext, song.title, song.singer, song.coverUri, chooserTitle)
                 }
             }
@@ -359,7 +359,7 @@ fun ImmersiveSongOptionsSheet(
         }
         // Entries from extensions (menu.items), after the app's own; each names its extension.
         if (hasId) com.music.spotui.extensions.ExtensionMenuEntries(
-            app.myspoti.extensions.Surface.TRACK_MENU, trackUri, song.title, song.singer, onDone = onDismiss,
+            com.danyfy.extensions.Surface.TRACK_MENU, trackUri, song.title, song.singer, onDone = onDismiss,
         )
         Spacer(Modifier.height(12.dp))
     }

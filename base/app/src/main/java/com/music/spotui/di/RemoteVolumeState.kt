@@ -1,7 +1,7 @@
 package com.music.spotui.di
 
-import app.myspoti.api.Device
-import app.myspoti.engine.Cluster
+import com.danyfy.api.Device
+import com.danyfy.engine.Cluster
 
 /** Pure Connect device snapshot produced by merging WebView discovery and Engine dealer clusters. */
 internal data class ConnectDeviceEntry(

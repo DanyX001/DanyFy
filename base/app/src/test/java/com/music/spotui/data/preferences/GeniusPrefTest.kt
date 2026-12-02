@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 package com.music.spotui.data.preferences
 
-import app.myspoti.engine.R
+import com.danyfy.engine.R
 import com.music.spotui.data.api.GeniusMeaning
 import com.music.spotui.data.api.LyricsApi
 import com.music.spotui.di.Graph

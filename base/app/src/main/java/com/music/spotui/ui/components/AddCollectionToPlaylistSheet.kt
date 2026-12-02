@@ -46,10 +46,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.myspoti.api.MergePlan
-import app.myspoti.api.PlaylistMerge
-import app.myspoti.engine.R
-import app.myspoti.host.android.MyspotiRuntime
+import com.danyfy.api.MergePlan
+import com.danyfy.api.PlaylistMerge
+import com.danyfy.engine.R
+import com.danyfy.host.android.DanyFyRuntime
 import com.music.spotui.data.api.EditablePlaylist
 import com.music.spotui.data.api.EditablePlaylists
 import com.music.spotui.data.api.SpotifySync
@@ -95,7 +95,7 @@ fun AddCollectionToPlaylistSheet(sourceUri: String, title: String, onDismiss: ()
         reading = true
         val likedName = context.getString(R.string.collection_liked_songs_title)
         scope.launch {
-            val plan = runCatching { PlaylistMerge.likePlan(MyspotiRuntime.api, sourceUri) }.getOrNull()
+            val plan = runCatching { PlaylistMerge.likePlan(DanyFyRuntime.api, sourceUri) }.getOrNull()
             reading = false
             onDismiss()
             when {
@@ -113,7 +113,7 @@ fun AddCollectionToPlaylistSheet(sourceUri: String, title: String, onDismiss: ()
         if (reading) return
         reading = true
         scope.launch {
-            val plan = runCatching { PlaylistMerge.plan(MyspotiRuntime.api, "spotify:playlist:${target.id}", sourceUri) }.getOrNull()
+            val plan = runCatching { PlaylistMerge.plan(DanyFyRuntime.api, "spotify:playlist:${target.id}", sourceUri) }.getOrNull()
             reading = false
             when {
                 plan == null -> { say(context.getString(R.string.playlist_change_refused)); onDismiss() }

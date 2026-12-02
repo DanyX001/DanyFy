@@ -15,7 +15,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.content.FileProvider
-import app.myspoti.engine.R
+import com.danyfy.engine.R
 import com.bumptech.glide.Glide
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -89,7 +89,7 @@ object ShareCard {
     private fun loadCover(context: Context, uri: String): Bitmap? {
         if (uri.isBlank()) return null
         val bmp = runCatching {
-            Glide.with(context.applicationContext).asBitmap().load(app.myspoti.host.android.Covers.large(uri)).submit(1000, 1000).get()
+            Glide.with(context.applicationContext).asBitmap().load(com.danyfy.host.android.Covers.large(uri)).submit(1000, 1000).get()
         }.getOrNull() ?: return null
         return if (bmp.config == Bitmap.Config.HARDWARE) bmp.copy(Bitmap.Config.ARGB_8888, false) else bmp
     }

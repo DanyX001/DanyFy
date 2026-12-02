@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 package com.music.spotui.automix
 
-import app.myspoti.automix.DurationBounds
+import com.danyfy.automix.DurationBounds
 
 /** Decisions independent of ExoPlayer, so late analysis and buffering can be tested without audio. */
 internal object MixPreparation {

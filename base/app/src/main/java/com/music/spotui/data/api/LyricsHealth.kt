@@ -1,7 +1,7 @@
 package com.music.spotui.data.api
 
-import app.myspoti.extensions.Outcome
-import app.myspoti.extensions.SourceCooldown
+import com.danyfy.extensions.Outcome
+import com.danyfy.extensions.SourceCooldown
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 

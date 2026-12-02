@@ -1,9 +1,9 @@
 package com.music.spotui.extensions
 
-import app.myspoti.extensions.ActionRequest
-import app.myspoti.extensions.Manifest
-import app.myspoti.extensions.Setting
-import app.myspoti.extensions.SettingSection
+import com.danyfy.extensions.ActionRequest
+import com.danyfy.extensions.Manifest
+import com.danyfy.extensions.Setting
+import com.danyfy.extensions.SettingSection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

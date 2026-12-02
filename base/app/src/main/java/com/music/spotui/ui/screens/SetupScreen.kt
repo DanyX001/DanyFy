@@ -79,8 +79,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.myspoti.engine.R
-import app.myspoti.power.BatteryExemption
+import com.danyfy.engine.R
+import com.danyfy.power.BatteryExemption
 import com.music.spotui.data.local.LocalMusic
 import com.music.spotui.ui.theme.AppBackground
 import com.music.spotui.ui.immersive.Immersive
@@ -88,7 +88,7 @@ import com.music.spotui.ui.navigation.isImmersive
 
 /**
  * Shown once the music account is in place (signed in to Spotify, or another account chosen): what
- * Myspoti needs from the phone, each with its own button. Nothing is required; "Continue" goes on
+ * DanyFy needs from the phone, each with its own button. Nothing is required; "Continue" goes on
  * with whatever was allowed.
  */
 object Setup {
@@ -104,7 +104,7 @@ object Setup {
     fun done(context: Context) = prefs(context).edit().putBoolean(KEY, true).apply()
     fun extensionsSeen(context: Context) = prefs(context).getBoolean(EXTENSIONS_KEY, false)
     /**
-     * The steps still to show, in order: how Myspoti works (first setup only), the look, the music
+     * The steps still to show, in order: how DanyFy works (first setup only), the look, the music
      * account (only for someone who has not chosen it: a new install chooses it before signing in,
      * see [Onboarding]), the sound quality, the permissions, then the extensions (last, so the end of
      * the setup leads straight to their page); each skipped when done before an update.
@@ -121,7 +121,7 @@ object Setup {
         ).ifEmpty { listOf(STEP_PERMISSIONS) }
     }
     fun setExtensionsSeen(context: Context) = prefs(context).edit().putBoolean(EXTENSIONS_KEY, true).apply()
-    private fun prefs(context: Context) = context.getSharedPreferences("myspoti_prefs", Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = context.getSharedPreferences("danyfy_prefs", Context.MODE_PRIVATE)
 
     /** A page to open once the app shows (the extensions step's "See the extensions"); taken by [App]. */
     var openAfter: String? = null
@@ -231,7 +231,7 @@ private fun AccountStep(onNext: () -> Unit, beforeSignIn: Boolean = false) {
     // Continue with YouTube Music while signed out: its sign-in first, the next step once signed in.
     var nextOnceSignedIn by remember { mutableStateOf(false) }
     if (nextOnceSignedIn) LaunchedEffect(ytm.signedIn, pref.id) {
-        if (pref.id != app.myspoti.api.account.AccountProviders.YTMUSIC) nextOnceSignedIn = false
+        if (pref.id != com.danyfy.api.account.AccountProviders.YTMUSIC) nextOnceSignedIn = false
         else if (ytm.signedIn) { nextOnceSignedIn = false; onNext() }
     }
     val next: () -> Unit = {
@@ -249,12 +249,12 @@ private fun AccountStep(onNext: () -> Unit, beforeSignIn: Boolean = false) {
         SetupTitle(stringResource(R.string.setup_account_title), Modifier.riseIn(row++))
         SetupSubtitle(stringResource(R.string.setup_account_subtitle), Modifier.riseIn(row++))
         Spacer(Modifier.height(8.dp))
-        for (id in app.myspoti.api.account.AccountProviders.OFFERED) {
+        for (id in com.danyfy.api.account.AccountProviders.OFFERED) {
             val selected = pref.id == id
             val detail = when (id) {
-                app.myspoti.api.account.AccountProviders.SPOTIFY ->
+                com.danyfy.api.account.AccountProviders.SPOTIFY ->
                     stringResource(if (beforeSignIn) R.string.setup_account_spotify_next else R.string.setup_account_spotify_detail)
-                app.myspoti.api.account.AccountProviders.YTMUSIC ->
+                com.danyfy.api.account.AccountProviders.YTMUSIC ->
                     com.music.spotui.ui.components.ytmStatusText(
                         includeSyncNote = false,
                         signedOutText = stringResource(R.string.setup_account_ytm_detail),
@@ -274,13 +274,13 @@ private fun AccountStep(onNext: () -> Unit, beforeSignIn: Boolean = false) {
                     }
                     if (selected) Icon(Icons.Default.CheckCircle, contentDescription = null, tint = accent, modifier = Modifier.padding(start = 12.dp).size(26.dp))
                 }
-                if (selected && id == app.myspoti.api.account.AccountProviders.YTMUSIC && !ytm.signedIn) {
+                if (selected && id == com.danyfy.api.account.AccountProviders.YTMUSIC && !ytm.signedIn) {
                     TextButton(onClick = { signingIn = true }) {
                         Text(stringResource(R.string.settings_ytm_sign_in_title), color = accent, fontWeight = FontWeight.Bold)
                     }
                 }
                 // The listen mirror, offered with the provider it counts on (off unless ticked).
-                if (selected && id != app.myspoti.api.account.AccountProviders.NONE) {
+                if (selected && id != com.danyfy.api.account.AccountProviders.NONE) {
                     val mirror = com.music.spotui.data.preferences.ConnectMirrorPref
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -367,7 +367,7 @@ private fun PermissionsStep(onNext: () -> Unit) {
     }
 }
 
-/** Onboarding, step one: how Myspoti streams and saves music (changed later in Settings). */
+/** Onboarding, step one: how DanyFy streams and saves music (changed later in Settings). */
 @Composable
 private fun QualityStep(onNext: () -> Unit) {
     Column(
@@ -382,7 +382,7 @@ private fun QualityStep(onNext: () -> Unit) {
     }
 }
 
-/** First setup, step one: what Myspoti is made of, in three cards. */
+/** First setup, step one: what DanyFy is made of, in three cards. */
 @Composable
 private fun IntroStep(onNext: () -> Unit) {
     Column(

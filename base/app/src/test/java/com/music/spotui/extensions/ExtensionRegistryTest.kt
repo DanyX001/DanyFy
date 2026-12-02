@@ -1,12 +1,12 @@
 package com.music.spotui.extensions
 
-import app.myspoti.extensions.Action
-import app.myspoti.extensions.ActionRequest
-import app.myspoti.extensions.Area
-import app.myspoti.extensions.Clash
-import app.myspoti.extensions.Manifest
-import app.myspoti.extensions.PermissionRequest
-import app.myspoti.extensions.Setting
+import com.danyfy.extensions.Action
+import com.danyfy.extensions.ActionRequest
+import com.danyfy.extensions.Area
+import com.danyfy.extensions.Clash
+import com.danyfy.extensions.Manifest
+import com.danyfy.extensions.PermissionRequest
+import com.danyfy.extensions.Setting
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -113,10 +113,10 @@ class ExtensionRegistryTest {
     @Test fun theGitHubRecordIsKeptOnDisk() {
         val m = manifest(2)
         val e = installed(m, setOf("lyrics.provide", "storage")).copy(
-            origin = app.myspoti.extensions.Origin("me/ext", "v1.2", tag = true, commit = "0123456789abcdef0123456789abcdef01234567"),
-            accepted = app.myspoti.extensions.Snapshot.of(manifest(1), "me/ext"),
+            origin = com.danyfy.extensions.Origin("me/ext", "v1.2", tag = true, commit = "0123456789abcdef0123456789abcdef01234567"),
+            accepted = com.danyfy.extensions.Snapshot.of(manifest(1), "me/ext"),
             previous = KeptVersion("1.1", 1, "old", null),
-            pendingUpdate = PendingUpdate(KeptVersion("1.3", 3, "new"), listOf(app.myspoti.extensions.Change(app.myspoti.extensions.Change.Kind.HOST, "x.example"))),
+            pendingUpdate = PendingUpdate(KeptVersion("1.3", 3, "new"), listOf(com.danyfy.extensions.Change(com.danyfy.extensions.Change.Kind.HOST, "x.example"))),
             declinedVersionCode = 3, sourceGone = true,
         )
         val f = Files.createTempFile("registry", ".json").toFile()

@@ -51,9 +51,9 @@ import androidx.webkit.ProfileStore
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import app.myspoti.engine.R
-import app.myspoti.extensions.AuthRequest
-import app.myspoti.extensions.AuthResult
+import com.danyfy.engine.R
+import com.danyfy.extensions.AuthRequest
+import com.danyfy.extensions.AuthResult
 import com.music.spotui.ui.components.copyLoginLink
 import com.music.spotui.ui.components.openInSecureBrowser
 import com.music.spotui.ui.theme.AppMuted
@@ -187,7 +187,7 @@ private fun AuthPage(current: ExtensionAuth.Open) {
 private fun authView(ctx: android.content.Context, o: ExtensionAuth.Open, onUrl: (String) -> Unit): WebView {
     val view = WebView(ctx)
     // The sign-in page in the app's language when its site offers it (the WebView's own header
-    // follows the phone, not a language picked in Myspoti).
+    // follows the phone, not a language picked in DanyFy).
     val language = mapOf("Accept-Language" to Extensions.language().let { if (it.contains('-')) "$it,${it.substringBefore('-')};q=0.9" else it } + ",en;q=0.5")
     // Before anything else touches it: this view's cookies and storage are the extension's profile.
     val profile = ExtensionAuth.profile(o.extensionId)

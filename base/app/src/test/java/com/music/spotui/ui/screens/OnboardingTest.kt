@@ -6,8 +6,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import app.myspoti.api.account.AccountProviders
-import app.myspoti.engine.R
+import com.danyfy.api.account.AccountProviders
+import com.danyfy.engine.R
 import com.music.spotui.data.preferences.Look
 import com.music.spotui.data.preferences.LookPref
 import com.music.spotui.di.Graph
@@ -37,7 +37,7 @@ class OnboardingTest {
 
     @Before fun setUp() {
         Graph::class.java.getDeclaredField("app").apply { isAccessible = true }.set(null, app)
-        prefs("myspoti_prefs").edit().clear().commit()
+        prefs("danyfy_prefs").edit().clear().commit()
         prefs("settings_prefs").edit().clear().commit()
         LookPref.clearOffered(app)
     }
@@ -81,7 +81,7 @@ class OnboardingTest {
 
     @Test fun `someone already signed in is asked nothing again`() {
         // An update: signed in, every step seen. Straight to the app, no choice, no sign-in.
-        prefs("myspoti_prefs").edit().putBoolean("SetupDone", true).putBoolean("SetupExtensionsSeen", true)
+        prefs("danyfy_prefs").edit().putBoolean("SetupDone", true).putBoolean("SetupExtensionsSeen", true)
             .putBoolean("SetupAccountSeen", true).commit()
         com.music.spotui.data.preferences.setQualityChosen(app)
         LookPref.setChosen(app)
@@ -91,7 +91,7 @@ class OnboardingTest {
             assertEquals(Entry.APP, entry(signedIn = true, chosen = false, provider = provider, setup = false))
         }
         // Signed in before the account step existed: only that step, after the sign-in already made.
-        prefs("myspoti_prefs").edit().remove("SetupAccountSeen").commit()
+        prefs("danyfy_prefs").edit().remove("SetupAccountSeen").commit()
         assertEquals(Entry.SETUP, entry(signedIn = true, chosen = false, provider = AccountProviders.SPOTIFY))
         assertEquals(listOf(STEP_ACCOUNT), Setup.steps(app))
     }

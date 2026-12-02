@@ -1,7 +1,7 @@
 /*
  * Adapted from BitChord (https://github.com/kushagrasinghx/BitChord), GPL-3.0-or-later,
  * app/src/main/java/com/music/bitchord/ui/components/floatingtabbar/GlassSelectionPill.kt at edc1e6f.
- * Modified for Myspoti, 2026-10: the physics ([GlassPillMotion]) is unchanged; the lens that
+ * Modified for DanyFy, 2026-10: the physics ([GlassPillMotion]) is unchanged; the lens that
  * refracts the recorded page ([GlassSelectionPill]) is drawn while Liquid Glass is on, and a
  * plain lifted pill ([LiftedSelectionPill]) stands in for it otherwise.
  */

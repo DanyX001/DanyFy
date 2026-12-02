@@ -1,7 +1,7 @@
 /*
  * Adapted from BitChord (https://github.com/kushagrasinghx/BitChord), GPL-3.0-or-later,
  * sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt at edc1e6f.
- * Modified for Myspoti, 2026-10.
+ * Modified for DanyFy, 2026-10.
  */
 package com.music.spotui.ui.immersive.screens
 
@@ -51,7 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
-import app.myspoti.engine.R
+import com.danyfy.engine.R
 import com.music.spotui.data.api.Features
 import com.music.spotui.data.api.ProfileCache
 import com.music.spotui.data.api.Response
@@ -188,7 +188,7 @@ fun ImmersiveHomeScreen(navController: NavController) {
                     }
                     // Sections from extensions (home.sections), after Spotify's own.
                     item(key = "home:extensions", contentType = "extensions") {
-                        com.music.spotui.extensions.ExtensionBlocks(app.myspoti.extensions.Hook.HOME, app.myspoti.extensions.Surface.HOME, "{}")
+                        com.music.spotui.extensions.ExtensionBlocks(com.danyfy.extensions.Hook.HOME, com.danyfy.extensions.Surface.HOME, "{}")
                     }
                 }
                 home is Response.Loading -> immersiveFeedSkeleton(firstIsHero = true)

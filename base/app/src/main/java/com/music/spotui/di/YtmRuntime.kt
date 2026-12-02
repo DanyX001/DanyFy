@@ -4,15 +4,15 @@ import android.view.ViewGroup
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import app.myspoti.api.account.AccountProviders
-import app.myspoti.catalog.ApiProvider
-import app.myspoti.host.android.HiddenPageHost
-import app.myspoti.host.android.Logbook
-import app.myspoti.host.android.MyspotiRuntime
-import app.myspoti.ytmusic.Ytm
-import app.myspoti.ytmusic.YtmAccount
-import app.myspoti.ytmusic.YtmAvailability
-import app.myspoti.ytmusic.YtmUnavailableException
+import com.danyfy.api.account.AccountProviders
+import com.danyfy.catalog.ApiProvider
+import com.danyfy.host.android.HiddenPageHost
+import com.danyfy.host.android.Logbook
+import com.danyfy.host.android.DanyFyRuntime
+import com.danyfy.ytmusic.Ytm
+import com.danyfy.ytmusic.YtmAccount
+import com.danyfy.ytmusic.YtmAvailability
+import com.danyfy.ytmusic.YtmUnavailableException
 import com.music.spotui.data.preferences.AccountProviderPref
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -31,12 +31,12 @@ object YtmRuntime {
 
     val host: HiddenPageHost by lazy {
         made = true
-        HiddenPageHost(Graph.app, PROFILE, Ytm.ORIGIN, Ytm.SESSION_URLS, if (MyspotiRuntime.isStarted) MyspotiRuntime.host.userAgent else null)
+        HiddenPageHost(Graph.app, PROFILE, Ytm.ORIGIN, Ytm.SESSION_URLS, if (DanyFyRuntime.isStarted) DanyFyRuntime.host.userAgent else null)
     }
 
     val account: YtmAccount by lazy {
         YtmAccount(
-            host, host, MyspotiRuntime.apiHttp, MyspotiRuntime.scope,
+            host, host, DanyFyRuntime.apiHttp, DanyFyRuntime.scope,
             language = { Locale.getDefault().language.ifBlank { "en" } },
             country = { Locale.getDefault().country.takeIf { it.length == 2 } ?: "US" },
         ).also { a -> a.bridge.logger = { line -> Logbook.log("ytmusic $line") } }
@@ -68,7 +68,7 @@ object YtmRuntime {
         if (made) account.noteApiError(t)
         when (t) {
             is YtmUnavailableException -> availability = YtmAvailability.UNAVAILABLE_IN_REGION
-            is app.myspoti.api.account.SignedOut -> {
+            is com.danyfy.api.account.SignedOut -> {
                 signedIn = false
                 availability = YtmAvailability.UNKNOWN
             }
@@ -81,7 +81,7 @@ object YtmRuntime {
         if (!chosen || !signedIn || checkingAvailability) return
         if (!force && availability == YtmAvailability.AVAILABLE) return
         checkingAvailability = true
-        MyspotiRuntime.scope.launch {
+        DanyFyRuntime.scope.launch {
             try {
                 val res = account.probeAvailability()
                 signedIn = account.signedIn.value
@@ -103,7 +103,7 @@ object YtmRuntime {
         watchSyncSetting()
         if (!chosen) { if (made) host.unload(); return }
         window?.get()?.let(host::attach)
-        MyspotiRuntime.scope.launch {
+        DanyFyRuntime.scope.launch {
             val ok = runCatching { account.refreshSignIn() }.getOrDefault(false)
             signedIn = ok
             availability = account.availability.value
@@ -130,11 +130,11 @@ object YtmRuntime {
     private fun watchSyncSetting() {
         if (watchingSync) return
         watchingSync = true
-        MyspotiRuntime.scope.launch {
+        DanyFyRuntime.scope.launch {
             androidx.compose.runtime.snapshotFlow { com.music.spotui.data.preferences.ConnectMirrorPref.on }
                 .drop(1).collect { if (chosen) startIfChosen() }
         }
-        MyspotiRuntime.scope.launch {
+        DanyFyRuntime.scope.launch {
             account.availability.collect { st ->
                 if (st != YtmAvailability.UNKNOWN || !signedIn) availability = st
             }
@@ -152,7 +152,7 @@ object YtmRuntime {
     /** Signs out of YouTube Music on this phone: the sync stops, the session's cookies are deleted. */
     fun signOut() {
         AccountSync.listen.stop("signed out of YouTube Music")
-        MyspotiRuntime.scope.launch {
+        DanyFyRuntime.scope.launch {
             runCatching { account.signOut() }
             signedIn = false
             availability = YtmAvailability.UNKNOWN

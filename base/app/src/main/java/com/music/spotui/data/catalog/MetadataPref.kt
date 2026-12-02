@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import app.myspoti.catalog.DEFAULT_ORDER
+import com.danyfy.catalog.DEFAULT_ORDER
 import com.music.spotui.di.Graph
 
 /** The order of the metadata providers and the ones turned off, as plain lists (no Android: tested on the computer). */
@@ -49,7 +49,7 @@ internal object MetadataOrder {
  * provider turned off is never asked. Spotify is asked only while an account is signed in.
  */
 object MetadataPref {
-    private const val PREF = "myspoti_prefs"
+    private const val PREF = "danyfy_prefs"
     private const val ORDER = "metadata_order"
     private const val OFF = "metadata_off"
 

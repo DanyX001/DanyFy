@@ -1,7 +1,7 @@
 package com.music.spotui.cli
 
-import app.myspoti.extensions.Hook
-import app.myspoti.extensions.Setting
+import com.danyfy.extensions.Hook
+import com.danyfy.extensions.Setting
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -14,7 +14,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.put
 
 /**
- * Debug and beta builds: the commands `tools/myspoti-cli` sends over adb ([CliReceiver]), so a test
+ * Debug and beta builds: the commands `tools/danyfy-cli` sends over adb ([CliReceiver]), so a test
  * drives the app's own paths without a screenshot or a tap. Nothing here knows a provider: the
  * commands name the app's own parts (extensions, hooks, player, routes).
  */
@@ -90,7 +90,7 @@ data class AutoMixSettingsSnapshot(
     val durationMax: Int = 0,
     val performancePriority: Boolean = false,
     /** The Mix Lab's planner switch and the ideas played on top of it, by their names. */
-    val orpheon: Boolean = false,
+    val danyfy: Boolean = false,
     val ideas: Map<String, Boolean> = emptyMap(),
 ) {
     fun json(): JsonObject = buildJsonObject {
@@ -101,7 +101,7 @@ data class AutoMixSettingsSnapshot(
         put("tempo", tempo); put("pulse", pulse)
         put("duration-min", durationMin); put("duration-max", durationMax)
         put("performance-priority", performancePriority)
-        put("orpheon", orpheon)
+        put("danyfy", danyfy)
         for ((name, on) in ideas) put(name, on)
     }
 }
@@ -174,8 +174,8 @@ object CliParser {
                     val name = arg(0, "setting name")
                     val value = arg(1, "value")
                     val allowed = when (name) {
-                        "enabled", "segue", "orpheon", "ideas", "session-dj", "album-order", "podcasts", "harmonic", "eq", "show", "mobile-data" -> listOf("on", "off")
-                        in app.myspoti.automix.segue.MixIdea.values().map { it.wire } -> listOf("on", "off")
+                        "enabled", "segue", "danyfy", "ideas", "session-dj", "album-order", "podcasts", "harmonic", "eq", "show", "mobile-data" -> listOf("on", "off")
+                        in com.danyfy.automix.segue.MixIdea.values().map { it.wire } -> listOf("on", "off")
                         "on-next" -> listOf("cut", "quick", "full")
                         "style" -> listOf("blend", "cut", "fade")
                         "length" -> listOf("short", "balanced", "long")
@@ -204,7 +204,7 @@ object CliParser {
             "catalog.source" -> CliCommand.CatalogSource(arg(0, "url|default").let { u ->
                 most(1)
                 if (u == "default") null
-                else u.also { if (!app.myspoti.catalog.scriptsUrlAllowed(it, allowLocalhost = true)) throw CliError("catalog.source: an https:// address, or http://localhost:<port>/ (adb reverse)") }
+                else u.also { if (!com.danyfy.catalog.scriptsUrlAllowed(it, allowLocalhost = true)) throw CliError("catalog.source: an https:// address, or http://localhost:<port>/ (adb reverse)") }
             })
             "automix.seek" -> CliCommand.AutoMixSeek(arg(0, "ms").toLongOrNull()?.takeIf { it >= 0 } ?: throw CliError("automix.seek: <ms> is a number")).also { most(1) }
             "pause" -> CliCommand.Pause.also { most(0) }

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 package com.music.spotui.di
 
-import app.myspoti.api.account.AccountProviders
+import com.danyfy.api.account.AccountProviders
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

@@ -113,5 +113,5 @@ object CastDiscovery {
         }
     }
 
-    private fun log(line: String) = app.myspoti.host.android.Logbook.log("cast: $line")
+    private fun log(line: String) = com.danyfy.host.android.Logbook.log("cast: $line")
 }

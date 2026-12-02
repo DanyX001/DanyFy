@@ -1,4 +1,4 @@
-// Orpheon Native Rust Audio & DSP Engine (GPL-3.0-or-later)
+// DanyFy Native Rust Audio & DSP Engine (GPL-3.0-or-later)
 // Provides zero-allocation, LTO + auto-vectorized native implementations of:
 // 1. 10-band Trapezoidal State-Variable Filter (SVF) Equalizer + Lookahead/Hold Peak Limiter
 // 2. Mid/Side Spatial Stereo Widener + Makeup Gain + Peak Limiter
@@ -1453,20 +1453,20 @@ fn scan_mp4_widevine_pssh(data: &[u8]) -> Option<&[u8]> {
 }
 
 // ============================================================================
-// 4. JNI Exports for com.music.spotui.rust.OrpheonRustAudio
+// 4. JNI Exports for com.music.spotui.rust.DanyFyRustAudio
 // ============================================================================
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeVersion(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeVersion(
     env: JNIEnv,
     _class: jclass,
 ) -> jstring {
-    let ver = b"orpheon-rust-audio 1.0.0 (LTO/SIMD native engine)\0";
+    let ver = b"danyfy-rust-audio 1.0.0 (LTO/SIMD native engine)\0";
     jni_new_string_utf(env, ver.as_ptr())
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeBoostAudioThread(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeBoostAudioThread(
     _env: JNIEnv,
     _class: jclass,
 ) -> jint {
@@ -1474,7 +1474,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeBoost
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeEqCreate(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeEqCreate(
     _env: JNIEnv,
     _class: jclass,
 ) -> jlong {
@@ -1482,7 +1482,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeEqCre
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeEqDestroy(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeEqDestroy(
     _env: JNIEnv,
     _class: jclass,
     handle: jlong,
@@ -1493,7 +1493,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeEqDes
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeEqConfigure(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeEqConfigure(
     _env: JNIEnv,
     _class: jclass,
     handle: jlong,
@@ -1509,7 +1509,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeEqCon
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeEqFlush(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeEqFlush(
     env: JNIEnv,
     _class: jclass,
     handle: jlong,
@@ -1529,7 +1529,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeEqFlu
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeEqReset(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeEqReset(
     _env: JNIEnv,
     _class: jclass,
     handle: jlong,
@@ -1542,7 +1542,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeEqRes
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeEqProcessDirect(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeEqProcessDirect(
     env: JNIEnv,
     _class: jclass,
     handle: jlong,
@@ -1581,7 +1581,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeEqPro
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSpatialCreate(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeSpatialCreate(
     _env: JNIEnv,
     _class: jclass,
 ) -> jlong {
@@ -1589,7 +1589,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSpati
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSpatialDestroy(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeSpatialDestroy(
     _env: JNIEnv,
     _class: jclass,
     handle: jlong,
@@ -1600,7 +1600,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSpati
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSpatialConfigure(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeSpatialConfigure(
     _env: JNIEnv,
     _class: jclass,
     handle: jlong,
@@ -1615,7 +1615,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSpati
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSpatialFlush(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeSpatialFlush(
     _env: JNIEnv,
     _class: jclass,
     handle: jlong,
@@ -1629,7 +1629,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSpati
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSpatialReset(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeSpatialReset(
     _env: JNIEnv,
     _class: jclass,
     handle: jlong,
@@ -1642,7 +1642,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSpati
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSpatialProcessDirect(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeSpatialProcessDirect(
     env: JNIEnv,
     _class: jclass,
     handle: jlong,
@@ -1672,7 +1672,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSpati
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeExtractWidevinePssh(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeExtractWidevinePssh(
     env: JNIEnv,
     _class: jclass,
     init_bytes: jbyteArray,
@@ -1704,7 +1704,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeExtra
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeConfigureBeatDetector(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeConfigureBeatDetector(
     _env: JNIEnv,
     _class: jclass,
     enabled: jboolean,
@@ -1723,7 +1723,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeConfi
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeDrainBeatEvents(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeDrainBeatEvents(
     env: JNIEnv,
     _class: jclass,
     handle: jlong,
@@ -1749,7 +1749,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeDrain
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativePollBeat(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativePollBeat(
     _env: JNIEnv,
     _class: jclass,
 ) -> jint {
@@ -1757,7 +1757,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativePollB
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeDetectBeatsDirect(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeDetectBeatsDirect(
     env: JNIEnv,
     _class: jclass,
     handle: jlong,
@@ -1777,7 +1777,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeDetec
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_app_myspoti_engine_android_OrpheonRustBridge_nativeBoostAudioThread(
+pub unsafe extern "C" fn Java_com_danyfy_engine_android_DanyFyRustBridge_nativeBoostAudioThread(
     _env: JNIEnv,
     _class: jclass,
 ) -> jint {
@@ -1785,12 +1785,12 @@ pub unsafe extern "C" fn Java_app_myspoti_engine_android_OrpheonRustBridge_nativ
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_app_myspoti_engine_android_OrpheonRustBridge_nativeExtractWidevinePssh(
+pub unsafe extern "C" fn Java_com_danyfy_engine_android_DanyFyRustBridge_nativeExtractWidevinePssh(
     env: JNIEnv,
     class: jclass,
     init_bytes: jbyteArray,
 ) -> jbyteArray {
-    Java_com_music_spotui_rust_OrpheonRustAudio_nativeExtractWidevinePssh(env, class, init_bytes)
+    Java_com_music_spotui_rust_DanyFyRustAudio_nativeExtractWidevinePssh(env, class, init_bytes)
 }
 
 #[cfg(test)]
@@ -2203,7 +2203,7 @@ impl RustSoundCheck {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSoundCheckCreate(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeSoundCheckCreate(
     _env: JNIEnv,
     _class: jclass,
 ) -> jlong {
@@ -2211,7 +2211,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSound
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSoundCheckDestroy(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeSoundCheckDestroy(
     _env: JNIEnv,
     _class: jclass,
     handle: jlong,
@@ -2222,7 +2222,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSound
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSoundCheckConfigure(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeSoundCheckConfigure(
     _env: JNIEnv,
     _class: jclass,
     handle: jlong,
@@ -2238,7 +2238,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSound
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSoundCheckReset(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeSoundCheckReset(
     _env: JNIEnv,
     _class: jclass,
     handle: jlong,
@@ -2252,7 +2252,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSound
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeSoundCheckProcessDirect(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeSoundCheckProcessDirect(
     env: JNIEnv,
     _class: jclass,
     handle: jlong,
@@ -2658,7 +2658,7 @@ pub fn blur_argb_in_place(pixels: &mut [i32], width: usize, height: usize, radiu
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeExtractArtworkColors(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeExtractArtworkColors(
     env: JNIEnv,
     _class: jclass,
     pixels_arr: jintArray,
@@ -2684,7 +2684,7 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeExtra
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_music_spotui_rust_OrpheonRustAudio_nativeBlurArgb(
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeBlurArgb(
     env: JNIEnv,
     _class: jclass,
     pixels_arr: jintArray,

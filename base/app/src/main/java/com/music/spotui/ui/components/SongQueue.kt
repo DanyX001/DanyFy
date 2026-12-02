@@ -2,7 +2,7 @@ package com.music.spotui.ui.components
 
 import android.content.Context
 import android.widget.Toast
-import app.myspoti.engine.R
+import com.danyfy.engine.R
 import com.music.spotui.data.catalog.CatalogRuntime
 import com.music.spotui.data.catalog.SpotifyMatch
 import com.music.spotui.data.entity.SongsModel
@@ -42,7 +42,7 @@ object SongQueue {
             Toast.makeText(appContext, R.string.why_source_none_chosen, Toast.LENGTH_SHORT).show()
             return
         }
-        app.myspoti.host.android.MyspotiRuntime.scope.launch {
+        com.danyfy.host.android.DanyFyRuntime.scope.launch {
             val m = try { CatalogRuntime.spotifyMatchFor(uri) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 SpotifyMatch.Unavailable(e.message ?: e.javaClass.simpleName)
             }

@@ -23,9 +23,9 @@ function parseToggle(val, fallback) {
 }
 
 function readConfig() {
-  var enabled = parseToggle(myspoti.settings.get('enabled'), true);
-  var format = myspoti.settings.get('format') || 'square';
-  var quality = myspoti.settings.get('quality') || 'balanced';
+  var enabled = parseToggle(danyfy.settings.get('enabled'), true);
+  var format = danyfy.settings.get('format') || 'square';
+  var quality = danyfy.settings.get('quality') || 'balanced';
   if (format !== 'tall' && format !== 'square') format = 'square';
   if (quality !== 'saver' && quality !== 'balanced' && quality !== 'high') quality = 'balanced';
   return {
@@ -111,9 +111,9 @@ function isBadCoverVersion(nameLower, queryLower) {
 function loadCache() {
   if (memCache) return memCache;
   try {
-    if (myspoti.storage.get('apple_canvas_cache_v1')) myspoti.storage.remove('apple_canvas_cache_v1');
-    if (myspoti.storage.get('apple_canvas_cache_v2')) myspoti.storage.remove('apple_canvas_cache_v2');
-    var raw = myspoti.storage.get(CACHE_KEY);
+    if (danyfy.storage.get('apple_canvas_cache_v1')) danyfy.storage.remove('apple_canvas_cache_v1');
+    if (danyfy.storage.get('apple_canvas_cache_v2')) danyfy.storage.remove('apple_canvas_cache_v2');
+    var raw = danyfy.storage.get(CACHE_KEY);
     if (raw) {
       var parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
@@ -142,7 +142,7 @@ function saveCache(cache) {
         delete cache[keys[i]];
       }
     }
-    myspoti.storage.set(CACHE_KEY, JSON.stringify(cache));
+    danyfy.storage.set(CACHE_KEY, JSON.stringify(cache));
   } catch (e) {
     /* ignore storage write errors */
   }
@@ -151,11 +151,11 @@ function saveCache(cache) {
 function clearCache() {
   memCache = {};
   try {
-    myspoti.storage.remove('apple_canvas_cache_v1');
-    myspoti.storage.remove('apple_canvas_cache_v2');
-    myspoti.storage.remove('apple_canvas_cache_v3');
-    myspoti.storage.remove('apple_canvas_cache_v4');
-    myspoti.storage.remove(CACHE_KEY);
+    danyfy.storage.remove('apple_canvas_cache_v1');
+    danyfy.storage.remove('apple_canvas_cache_v2');
+    danyfy.storage.remove('apple_canvas_cache_v3');
+    danyfy.storage.remove('apple_canvas_cache_v4');
+    danyfy.storage.remove(CACHE_KEY);
   } catch (e) {
     /* ignore */
   }
@@ -207,7 +207,7 @@ function safeHttp(url, headers, timeoutMs) {
   var hops = 0;
   while (hops < 4) {
     try {
-      var res = myspoti.http.get(currentUrl, {
+      var res = danyfy.http.get(currentUrl, {
         headers: headers || { 'User-Agent': APPLE_UA },
         timeout: timeoutMs || 3500
       });
@@ -279,7 +279,7 @@ function getAmpToken(forceRefresh) {
       return memToken.token;
     }
     try {
-      var raw = myspoti.storage.get(TOKEN_KEY);
+      var raw = danyfy.storage.get(TOKEN_KEY);
       if (raw) {
         var parsed = JSON.parse(raw);
         if (parsed && parsed.token && (!parsed.expMs || now < parsed.expMs - TOKEN_SAFETY_MS)) {
@@ -329,7 +329,7 @@ function getAmpToken(forceRefresh) {
     var expMs = jwtExpiryMs(token) || (now + FALLBACK_TOKEN_TTL_MS);
     memToken = { token: token, expMs: expMs, ts: now };
     try {
-      myspoti.storage.set(TOKEN_KEY, JSON.stringify(memToken));
+      danyfy.storage.set(TOKEN_KEY, JSON.stringify(memToken));
     } catch (e) {
       /* ignore storage failure */
     }
@@ -342,7 +342,7 @@ function getAmpToken(forceRefresh) {
 function clearAmpToken() {
   memToken = null;
   try {
-    myspoti.storage.remove(TOKEN_KEY);
+    danyfy.storage.remove(TOKEN_KEY);
   } catch (e) {
     /* ignore */
   }
@@ -351,7 +351,7 @@ function clearAmpToken() {
 function storefrontsForLocale() {
   var list = ['us'];
   try {
-    var loc = String(myspoti.locale || '').trim().toLowerCase();
+    var loc = String(danyfy.locale || '').trim().toLowerCase();
     var parts = loc.split(/[-_]/);
     var region = parts.length > 1 ? parts[1] : parts[0];
     var map = {
@@ -452,7 +452,7 @@ function resolveFromAmpApi(artist, album, title) {
   for (i = 0; i < storefronts.length && requests.length < 2; i++) {
     var sf = storefronts[i];
     requests.push({
-      url: 'https://amp-api.music.apple.com/v1/catalog/' + sf + '/search?' + myspoti.query({
+      url: 'https://amp-api.music.apple.com/v1/catalog/' + sf + '/search?' + danyfy.query({
         term: termPrimary,
         types: 'albums,songs',
         limit: '10',
@@ -466,7 +466,7 @@ function resolveFromAmpApi(artist, album, title) {
   if (qAlbumNorm && stripBaseEdition(album) !== stripNoise(album) && cleanStr(stripNoise(album)) !== '') {
     // Also query exact album title alongside base edition in case the edition itself has its own motion artwork.
     requests.push({
-      url: 'https://amp-api.music.apple.com/v1/catalog/us/search?' + myspoti.query({
+      url: 'https://amp-api.music.apple.com/v1/catalog/us/search?' + danyfy.query({
         term: cleanStr((artist ? artist + ' ' : '') + stripNoise(album)),
         types: 'albums',
         limit: '8',
@@ -480,7 +480,7 @@ function resolveFromAmpApi(artist, album, title) {
 
   var searchRes = null;
   try {
-    searchRes = requests.length === 1 ? [safeHttp(requests[0].url, requests[0].headers, requests[0].timeout)] : myspoti.http.all(requests);
+    searchRes = requests.length === 1 ? [safeHttp(requests[0].url, requests[0].headers, requests[0].timeout)] : danyfy.http.all(requests);
   } catch (e) {
     return { checked: false, authFailed: false, masters: null };
   }
@@ -566,7 +566,7 @@ function resolveFromAmpApi(artist, album, title) {
   if (ovReqs.length > 0) {
     var ovRes = [];
     try {
-      ovRes = ovReqs.length === 1 ? [safeHttp(ovReqs[0].url, ovReqs[0].headers, ovReqs[0].timeout)] : myspoti.http.all(ovReqs);
+      ovRes = ovReqs.length === 1 ? [safeHttp(ovReqs[0].url, ovReqs[0].headers, ovReqs[0].timeout)] : danyfy.http.all(ovReqs);
     } catch (e) {
       ovRes = [];
     }
@@ -628,7 +628,7 @@ function findItunesCandidates(artist, album, title) {
 
   if (qAlbumNorm || qBaseNorm) {
     var albumTerm = cleanStr(artist + ' ' + stripNoise(album));
-    var albumSearchUrl = 'https://itunes.apple.com/search?' + myspoti.query({
+    var albumSearchUrl = 'https://itunes.apple.com/search?' + danyfy.query({
       term: albumTerm,
       entity: 'album',
       limit: '10',
@@ -665,7 +665,7 @@ function findItunesCandidates(artist, album, title) {
 
   if (candidates.length === 0 && qTitleNorm) {
     var songTerm = cleanStr(artist + ' ' + stripNoise(title));
-    var songSearchUrl = 'https://itunes.apple.com/search?' + myspoti.query({
+    var songSearchUrl = 'https://itunes.apple.com/search?' + danyfy.query({
       term: songTerm,
       entity: 'song',
       limit: '8',
@@ -752,7 +752,7 @@ function resolveViaHtmlFallback(artist, album, title) {
   }
   var answers = [];
   try {
-    answers = reqs.length === 1 ? [safeHttp(reqs[0].url, reqs[0].headers, reqs[0].timeout)] : myspoti.http.all(reqs);
+    answers = reqs.length === 1 ? [safeHttp(reqs[0].url, reqs[0].headers, reqs[0].timeout)] : danyfy.http.all(reqs);
   } catch (e) {
     return { checked: false, masters: null };
   }
@@ -874,7 +874,7 @@ function resolveStreamUrl(masterUrl, quality) {
   return variantUrl || masterUrl;
 }
 
-myspoti.provide('canvas', function (track) {
+danyfy.provide('canvas', function (track) {
   var cfg = readConfig();
   if (!cfg.enabled) return null;
 
@@ -958,10 +958,10 @@ myspoti.provide('canvas', function (track) {
   };
 });
 
-myspoti.on('setting', function (ev) {
+danyfy.on('setting', function (ev) {
   if (ev && ev.key === 'clear_cache' && ev.pressed) {
     clearCache();
     clearAmpToken();
-    myspoti.notify('Apple Music Canvas cache cleared');
+    danyfy.notify('Apple Music Canvas cache cleared');
   }
 });

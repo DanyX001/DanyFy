@@ -88,12 +88,12 @@ object AutoplayPref {
 }
 
 /**
- * "Myspoti shuffle" (on by default: Spotify's replayed songs before the end of the list, reported): with shuffle on, a list plays every one of its songs once, in
- * an order Myspoti draws, before it starts over, instead of Spotify's shuffle (see
+ * "DanyFy shuffle" (on by default: Spotify's replayed songs before the end of the list, reported): with shuffle on, a list plays every one of its songs once, in
+ * an order DanyFy draws, before it starts over, instead of Spotify's shuffle (see
  * [com.music.spotui.di.AppShuffle]). Off: Spotify shuffles, as before.
  */
 object AppShufflePref {
-    private const val KEY = "myspoti_shuffle"
+    private const val KEY = "danyfy_shuffle"
     var on by androidx.compose.runtime.mutableStateOf(prefs(com.music.spotui.di.Graph.app).getBoolean(KEY, true))
         private set
 
@@ -260,7 +260,7 @@ object HideDjPref {
         private set
 
     /** Hidden here or by an extension's look (`home.dj`). */
-    val hidden: Boolean get() = on || com.music.spotui.extensions.ExtensionLook.hides(app.myspoti.extensions.UiPart.HOME_DJ)
+    val hidden: Boolean get() = on || com.music.spotui.extensions.ExtensionLook.hides(com.danyfy.extensions.UiPart.HOME_DJ)
 
     fun set(c: Context, value: Boolean) {
         on = value
@@ -275,7 +275,7 @@ fun getCrossfadeSeconds(c: Context): Int =
 fun applyCrossfade(seconds: Int) {
     // The local player: its audio offload is allowed only without a crossfade, its fade timer follows.
     com.music.spotui.di.LocalPlayer.crossfadeChanged()
-    val runtime = app.myspoti.host.android.MyspotiRuntime
+    val runtime = com.danyfy.host.android.DanyFyRuntime
     if (!runtime.isStarted) return
     // AutoMix on: the crossfade length is only kept for later, the Spotify songs get a short fade.
     runtime.spotify.player.crossfadeSeconds = if (com.music.spotui.automix.AutoMix.on) TransitionPref.SPOTIFY_FADE_SECONDS else seconds
@@ -315,7 +315,7 @@ object PlayerLyricsCardPref {
         private set
 
     /** Shown: on here and not hidden by an extension's look (`player.lyrics-card`). */
-    val shown: Boolean get() = on && !com.music.spotui.extensions.ExtensionLook.hides(app.myspoti.extensions.UiPart.PLAYER_LYRICS_CARD)
+    val shown: Boolean get() = on && !com.music.spotui.extensions.ExtensionLook.hides(com.danyfy.extensions.UiPart.PLAYER_LYRICS_CARD)
 
     fun set(c: Context, value: Boolean) {
         on = value
@@ -352,7 +352,7 @@ object PlayerSourceLinePref {
         private set
 
     /** Shown: on here and not hidden by an extension's look (`player.source`). */
-    val shown: Boolean get() = on && !com.music.spotui.extensions.ExtensionLook.hides(app.myspoti.extensions.UiPart.PLAYER_SOURCE)
+    val shown: Boolean get() = on && !com.music.spotui.extensions.ExtensionLook.hides(com.danyfy.extensions.UiPart.PLAYER_SOURCE)
 
     fun set(c: Context, value: Boolean) {
         on = value
@@ -371,7 +371,7 @@ object PlayerCapsulePref {
         private set
 
     /** Shown: on here and not hidden by an extension's look (`player.capsule`). */
-    val shown: Boolean get() = on && !com.music.spotui.extensions.ExtensionLook.hides(app.myspoti.extensions.UiPart.PLAYER_CAPSULE)
+    val shown: Boolean get() = on && !com.music.spotui.extensions.ExtensionLook.hides(com.danyfy.extensions.UiPart.PLAYER_CAPSULE)
 
     fun set(c: Context, value: Boolean) {
         on = value

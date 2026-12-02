@@ -52,7 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.myspoti.engine.R
+import com.danyfy.engine.R
 import com.music.spotui.ui.components.pressable
 import com.music.spotui.ui.theme.AppAccent
 import com.music.spotui.ui.theme.AppBackground
@@ -68,7 +68,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * First screen of an app with no account in place: what Myspoti is, then the music account to use
+ * First screen of an app with no account in place: what DanyFy is, then the music account to use
  * ([AccountChoiceScreen]; on a TV, Spotify's own login page, shown by the engine), once [onLogin] is tapped. The logo, the name, what the app adds and
  * the button rise into place one after the other, over a soft green light that drifts.
  */
@@ -182,7 +182,7 @@ internal fun Glow(modifier: Modifier = Modifier, alpha: Float = 0.30f) {
     }
 }
 
-/** "Your music," then what Myspoti adds to it, one feature after the other. */
+/** "Your music," then what DanyFy adds to it, one feature after the other. */
 @Composable
 private fun Features() {
     val features = listOf(

@@ -1,9 +1,9 @@
 package com.music.spotui.ui.screens
 
-import app.myspoti.api.MediaKind
-import app.myspoti.api.RecentEntry
-import app.myspoti.api.RecentItem
-import app.myspoti.api.groupRecents
+import com.danyfy.api.MediaKind
+import com.danyfy.api.RecentEntry
+import com.danyfy.api.RecentItem
+import com.danyfy.api.groupRecents
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

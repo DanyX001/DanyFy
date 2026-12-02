@@ -51,7 +51,7 @@
         android:layout_height="40dp"
         android:background="@android:color/transparent"
         android:contentDescription="@string/widget_previous"
-        android:src="@drawable/msp_ic_previous" />
+        android:src="@drawable/df_ic_previous" />
 
     <ImageButton
         android:id="@+id/widget_play"
@@ -59,7 +59,7 @@
         android:layout_height="44dp"
         android:background="@android:color/transparent"
         android:contentDescription="@string/widget_play_pause"
-        android:src="@drawable/msp_ic_play" />
+        android:src="@drawable/df_ic_play" />
 
     <ImageButton
         android:id="@+id/widget_next"
@@ -67,5 +67,5 @@
         android:layout_height="40dp"
         android:background="@android:color/transparent"
         android:contentDescription="@string/widget_next"
-        android:src="@drawable/msp_ic_next" />
+        android:src="@drawable/df_ic_next" />
 </LinearLayout>

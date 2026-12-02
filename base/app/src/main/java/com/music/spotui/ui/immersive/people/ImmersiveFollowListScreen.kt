@@ -16,9 +16,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
-import app.myspoti.api.UserRef
-import app.myspoti.engine.R
-import app.myspoti.host.android.MyspotiRuntime
+import com.danyfy.api.UserRef
+import com.danyfy.engine.R
+import com.danyfy.host.android.DanyFyRuntime
 import com.music.spotui.ui.immersive.Immersive
 import com.music.spotui.ui.immersive.components.ImmersiveListRow
 import com.music.spotui.ui.immersive.components.ImmersiveMessageState
@@ -42,7 +42,7 @@ fun ImmersiveFollowListScreen(navController: NavController, userId: String, foll
     LaunchedEffect(userId, followers) {
         val uri = "spotify:user:$userId"
         people = runCatching {
-            if (followers) MyspotiRuntime.api.users.followers(uri) else MyspotiRuntime.api.users.following(uri)
+            if (followers) DanyFyRuntime.api.users.followers(uri) else DanyFyRuntime.api.users.following(uri)
         }.getOrDefault(emptyList())
     }
     val list = people

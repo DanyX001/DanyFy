@@ -1,14 +1,14 @@
 package com.music.spotui.wear
 
 import android.content.Context
-import app.myspoti.host.android.Logbook
-import app.myspoti.host.android.MyspotiRuntime
-import app.myspoti.host.android.NativeTokens
-import app.myspoti.pass.PassCrypto
-import app.myspoti.pass.PassExtension
-import app.myspoti.pass.PassInvite
-import app.myspoti.pass.PassLink
-import app.myspoti.pass.PassPayload
+import com.danyfy.host.android.Logbook
+import com.danyfy.host.android.DanyFyRuntime
+import com.danyfy.host.android.NativeTokens
+import com.danyfy.pass.PassCrypto
+import com.danyfy.pass.PassExtension
+import com.danyfy.pass.PassInvite
+import com.danyfy.pass.PassLink
+import com.danyfy.pass.PassPayload
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.wearable.ChannelClient
@@ -35,15 +35,15 @@ import java.util.Base64
  * is down, straight over the Wi-Fi ([WatchLan]).
  */
 object WatchAnswers {
-    const val SESSION = "/orpheon/session"
-    const val LIBRARY = "/orpheon/library"
-    const val TRACKS = "/orpheon/tracks"
-    const val EXTENSIONS = "/orpheon/extensions"
-    const val LISTEN = "/orpheon/listen"
+    const val SESSION = "/danyfy/session"
+    const val LIBRARY = "/danyfy/library"
+    const val TRACKS = "/danyfy/tracks"
+    const val EXTENSIONS = "/danyfy/extensions"
+    const val LISTEN = "/danyfy/listen"
     private const val MAX_LISTS = 60
     private const val MAX_TRACKS = 500
 
-    private fun spotify() = MyspotiRuntime.takeIf { it.isStarted }?.spotify ?: error("the phone's app is not started")
+    private fun spotify() = DanyFyRuntime.takeIf { it.isStarted }?.spotify ?: error("the phone's app is not started")
 
     suspend fun answer(context: Context, path: String, body: String): String = when (path) {
         SESSION -> session(context, body == "fresh")
@@ -68,7 +68,7 @@ object WatchAnswers {
             put("acceptLanguage", id.acceptLanguage)
             // "Count extension plays on your account", Spotify chosen: the watch mirrors its own extension plays.
             put("listenSync", com.music.spotui.data.preferences.ConnectMirrorPref.on &&
-                com.music.spotui.data.preferences.AccountProviderPref.id == app.myspoti.api.account.AccountProviders.SPOTIFY)
+                com.music.spotui.data.preferences.AccountProviderPref.id == com.danyfy.api.account.AccountProviders.SPOTIFY)
             if (lan != null) {
                 put("lanSecret", lan.secret); put("lanPort", lan.port); put("lanId", lan.id)
                 PassInvite.localAddress()?.let { put("lanHost", it) }
@@ -79,7 +79,7 @@ object WatchAnswers {
     private suspend fun library(context: Context): String {
         val lists = spotify().playlists.mine().filter { it.name.isNotBlank() }.take(MAX_LISTS)
         return buildJsonArray {
-            add(buildJsonObject { put("uri", "spotify:collection:tracks"); put("name", context.getString(app.myspoti.engine.R.string.collection_liked_songs_title)); put("subtitle", "") })
+            add(buildJsonObject { put("uri", "spotify:collection:tracks"); put("name", context.getString(com.danyfy.engine.R.string.collection_liked_songs_title)); put("subtitle", "") })
             lists.forEach { p -> add(buildJsonObject { put("uri", p.uri); put("name", p.name); put("subtitle", p.owner.orEmpty()) }) }
         }.toString()
     }
@@ -148,7 +148,7 @@ class WearLinkService : WearableListenerService() {
  * The phone answering its watch straight over the Wi-Fi ([PassLink], sealed with a secret the
  * watch got over the Data Layer), for when that link is down: Bluetooth off or out of range, the
  * phone's Google services unreachable. Runs while this app's process does, once a watch has asked
- * for the session; announced on the network (NSD, `_orpheon._tcp`) so the watch finds the phone
+ * for the session; announced on the network (NSD, `_danyfy._tcp`) so the watch finds the phone
  * again when its address changed.
  */
 object WatchLan {
@@ -189,7 +189,7 @@ object WatchLan {
 
     private fun announce(context: Context, port: Int, id: String) = runCatching {
         val nsd = context.getSystemService(android.net.nsd.NsdManager::class.java) ?: return@runCatching
-        val info = android.net.nsd.NsdServiceInfo().apply { serviceName = "Orpheon-$id"; serviceType = "_orpheon._tcp"; setPort(port) }
+        val info = android.net.nsd.NsdServiceInfo().apply { serviceName = "DanyFy-$id"; serviceType = "_danyfy._tcp"; setPort(port) }
         val listener = object : android.net.nsd.NsdManager.RegistrationListener {
             override fun onServiceRegistered(i: android.net.nsd.NsdServiceInfo) {}
             override fun onRegistrationFailed(i: android.net.nsd.NsdServiceInfo, code: Int) { Logbook.log("watch: not announced on the network ($code)") }

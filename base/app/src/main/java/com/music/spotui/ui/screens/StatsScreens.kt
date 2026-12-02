@@ -52,12 +52,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import app.myspoti.api.FriendActivity
-import app.myspoti.api.TimeRange
-import app.myspoti.api.TopContent
-import app.myspoti.api.best
-import app.myspoti.engine.R
-import app.myspoti.host.android.MyspotiRuntime
+import com.danyfy.api.FriendActivity
+import com.danyfy.api.TimeRange
+import com.danyfy.api.TopContent
+import com.danyfy.api.best
+import com.danyfy.engine.R
+import com.danyfy.host.android.DanyFyRuntime
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.music.spotui.data.api.TopStats
@@ -264,7 +264,7 @@ fun FriendActivityScreen(navController: NavController) {
     var attempt by remember { mutableIntStateOf(0) }
     var state by remember { mutableStateOf<Result<List<FriendActivity>>?>(null) }
     LaunchedEffect(attempt) {
-        state = runCatching { MyspotiRuntime.api.users.friendActivity() }
+        state = runCatching { DanyFyRuntime.api.users.friendActivity() }
     }
     val now = remember(state) { System.currentTimeMillis() }
     Column(Modifier.fillMaxSize().background(AppBackground).statusBarsPadding()) {

@@ -1,28 +1,28 @@
 package com.music.spotui.data.catalog
 
 import android.content.Context
-import app.myspoti.catalog.ApiProvider
-import app.myspoti.catalog.CatalogTrackIds
-import app.myspoti.catalog.HttpFetch
-import app.myspoti.catalog.ItemUri
-import app.myspoti.catalog.Match
-import app.myspoti.catalog.MetadataApi
-import app.myspoti.catalog.MetadataProvider
-import app.myspoti.catalog.ProviderChain
-import app.myspoti.catalog.SCRIPTS_BASE_URL
-import app.myspoti.catalog.ScriptProvider
-import app.myspoti.catalog.ScriptSet
-import app.myspoti.catalog.ScriptStore
-import app.myspoti.catalog.ScriptUpdater
-import app.myspoti.catalog.ScriptVerifier
-import app.myspoti.catalog.ScriptsSchedule
-import app.myspoti.catalog.UpdateResult
-import app.myspoti.catalog.accountlessProviders
-import app.myspoti.catalog.chainOf
-import app.myspoti.catalog.scriptsPublicKey
-import app.myspoti.catalog.scriptsUrlAllowed
-import app.myspoti.host.android.Logbook
-import app.myspoti.host.android.MyspotiRuntime
+import com.danyfy.catalog.ApiProvider
+import com.danyfy.catalog.CatalogTrackIds
+import com.danyfy.catalog.HttpFetch
+import com.danyfy.catalog.ItemUri
+import com.danyfy.catalog.Match
+import com.danyfy.catalog.MetadataApi
+import com.danyfy.catalog.MetadataProvider
+import com.danyfy.catalog.ProviderChain
+import com.danyfy.catalog.SCRIPTS_BASE_URL
+import com.danyfy.catalog.ScriptProvider
+import com.danyfy.catalog.ScriptSet
+import com.danyfy.catalog.ScriptStore
+import com.danyfy.catalog.ScriptUpdater
+import com.danyfy.catalog.ScriptVerifier
+import com.danyfy.catalog.ScriptsSchedule
+import com.danyfy.catalog.UpdateResult
+import com.danyfy.catalog.accountlessProviders
+import com.danyfy.catalog.chainOf
+import com.danyfy.catalog.scriptsPublicKey
+import com.danyfy.catalog.scriptsUrlAllowed
+import com.danyfy.host.android.Logbook
+import com.danyfy.host.android.DanyFyRuntime
 import com.music.spotui.di.Graph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +35,7 @@ import java.io.File
 import java.util.Locale
 
 /**
- * The app's metadata catalog ([app.myspoti.catalog]): the providers in the user's order ([MetadataPref]), Spotify
+ * The app's metadata catalog ([com.danyfy.catalog]): the providers in the user's order ([MetadataPref]), Spotify
  * among them while an account is signed in (through its own session, [ApiProvider]), behind the contract the UI
  * already reads ([MetadataApi] over Spotify's own implementation). It also keeps the downloaded metadata scripts up to
  * date ([ScriptUpdater]: once a day, sooner after a failure, never with the data saver on or on a metered network
@@ -43,7 +43,7 @@ import java.util.Locale
  */
 object CatalogRuntime {
     /** A generic name with a contact, as MusicBrainz asks; nothing about the user. */
-    const val USER_AGENT = "NewMyspoti/0.1 (https://github.com/kota-zo/myspoti)"
+    const val USER_AGENT = "DanyFy/1.0 (https://github.com/DanyX001/DanyFy)"
 
     /** The url of a song of another provider in the UI's lists ([com.music.spotui.data.entity.SongsModel.url]). */
     const val PLAY_PREFIX = "catalog:"
@@ -74,16 +74,16 @@ object CatalogRuntime {
     @Volatile private var made: Made? = null
     @Volatile private var built: Built? = null
 
-    private val spotify by lazy { ApiProvider(MetadataOrder.SPOTIFY, MyspotiRuntime.spotify.search, MyspotiRuntime.spotify.catalog) }
+    private val spotify by lazy { ApiProvider(MetadataOrder.SPOTIFY, DanyFyRuntime.spotify.search, DanyFyRuntime.spotify.catalog) }
 
     /** The ids of the catalog for the listen sync: a track without a Spotify id, looked up. */
     val trackIds by lazy {
-        CatalogTrackIds({ chain() }, scope, onFound = { MyspotiRuntime.scope.launch { com.music.spotui.di.AccountSync.listen.refresh() } })
+        CatalogTrackIds({ chain() }, scope, onFound = { DanyFyRuntime.scope.launch { com.music.spotui.di.AccountSync.listen.refresh() } })
     }
 
-    /** Once, after [MyspotiRuntime.start]: the UI reads its music through the catalog from then on. */
+    /** Once, after [DanyFyRuntime.start]: the UI reads its music through the catalog from then on. */
     fun install() {
-        MyspotiRuntime.useApi(MetadataApi(MyspotiRuntime.spotify, ::chain, signedIn = { spotify.takeIf { chain().providerOf(it.id) === it } }))
+        DanyFyRuntime.useApi(MetadataApi(DanyFyRuntime.spotify, ::chain, signedIn = { spotify.takeIf { chain().providerOf(it.id) === it } }))
         scope.launch {
             scripts = runCatching { store.load() }.getOrNull()
             delay(FIRST_CHECK_MS)
@@ -96,9 +96,9 @@ object CatalogRuntime {
 
     /** Spotify can be asked: the page is up, no sign-in page open, and the token in hand (else the last sign-in) is an account's. */
     fun signedIn(): Boolean {
-        if (!MyspotiRuntime.isStarted || MyspotiRuntime.loginRequired.value) return false
-        return MyspotiRuntime.spotify.signedInHint()
-            ?: Graph.app.getSharedPreferences("myspoti_prefs", Context.MODE_PRIVATE).getBoolean("LoggedIn", false)
+        if (!DanyFyRuntime.isStarted || DanyFyRuntime.loginRequired.value) return false
+        return DanyFyRuntime.spotify.signedInHint()
+            ?: Graph.app.getSharedPreferences("danyfy_prefs", Context.MODE_PRIVATE).getBoolean("LoggedIn", false)
     }
 
     private fun country(): String = Locale.getDefault().country.takeIf { it.length == 2 } ?: "US"
@@ -106,7 +106,7 @@ object CatalogRuntime {
     private fun providers(set: ScriptSet?): Map<String, MetadataProvider> {
         val v = set?.version ?: 0
         made?.takeIf { it.version == v }?.let { return it.providers }
-        return accountlessProviders(MyspotiRuntime.apiHttp, USER_AGENT, country(), set).also { made = Made(v, it) }
+        return accountlessProviders(DanyFyRuntime.apiHttp, USER_AGENT, country(), set).also { made = Made(v, it) }
     }
 
     /** The chain in the user's order now; made again when the order, the sign-in or the scripts change. */
@@ -152,7 +152,7 @@ object CatalogRuntime {
      * The Spotify track of [uri], a track of another provider, with its title and artists: by its ISRC, else the
      * match gate. Null when Spotify is not asked (signed out, turned off), has no such recording, or did not answer.
      */
-    suspend fun spotifyTrackFor(uri: String): Pair<String, app.myspoti.api.Track>? =
+    suspend fun spotifyTrackFor(uri: String): Pair<String, com.danyfy.api.Track>? =
         (spotifyMatchFor(uri) as? SpotifyMatch.Found)?.let { it.id to it.track }
 
     /**
@@ -171,13 +171,13 @@ object CatalogRuntime {
         known(uri)?.let { return SpotifyMatch.Found(it, t) }
         val isrc = runCatching { c.isrc(uri) }.getOrNull()
         return when (val a = c.counterpartAnswer(MetadataOrder.SPOTIFY, t.name, t.artists.firstOrNull()?.name.orEmpty(), t.durationMs, isrc)) {
-            is app.myspoti.catalog.Counterpart.Found -> {
+            is com.danyfy.catalog.Counterpart.Found -> {
                 val id = ItemUri.parse(a.hit.track.uri).id
                 keep(uri, id)
                 SpotifyMatch.Found(id, t)
             }
-            app.myspoti.catalog.Counterpart.Absent -> SpotifyMatch.Absent
-            is app.myspoti.catalog.Counterpart.Unknown -> SpotifyMatch.Unavailable(a.why)
+            com.danyfy.catalog.Counterpart.Absent -> SpotifyMatch.Absent
+            is com.danyfy.catalog.Counterpart.Unknown -> SpotifyMatch.Unavailable(a.why)
         }
     }
 
@@ -209,11 +209,11 @@ object CatalogRuntime {
 
     /** Debug builds: where the scripts are fetched from instead of the published repository (null: the published one). */
     fun baseUrlOverride(): String? =
-        if (app.myspoti.engine.BuildConfig.DEBUG) prefs().getString(BASE_URL, null)?.takeIf { it.isNotBlank() } else null
+        if (com.danyfy.engine.BuildConfig.DEBUG) prefs().getString(BASE_URL, null)?.takeIf { it.isNotBlank() } else null
 
     /** Debug builds: [url] (HTTPS, or this device's own http://localhost through `adb reverse`), or null for the published one. */
     fun setBaseUrlOverride(url: String?): Boolean {
-        if (!app.myspoti.engine.BuildConfig.DEBUG) return false
+        if (!com.danyfy.engine.BuildConfig.DEBUG) return false
         if (url != null && !scriptsUrlAllowed(url, allowLocalhost = true)) return false
         prefs().edit().apply { if (url == null) remove(BASE_URL) else putString(BASE_URL, url) }.apply()
         // A new address is asked at the next check, whatever the last one answered.
@@ -242,8 +242,8 @@ object CatalogRuntime {
     /** Looks for a newer signed set now and keeps it when it verifies; the chain uses it from the next search. */
     suspend fun update(): UpdateResult = updating.withLock {
         val url = baseUrl()
-        val fetch = HttpFetch(MyspotiRuntime.apiHttp, USER_AGENT, 0)
-        val r = ScriptUpdater(fetch, store, verifier, url, allowLocalhost = app.myspoti.engine.BuildConfig.DEBUG).update()
+        val fetch = HttpFetch(DanyFyRuntime.apiHttp, USER_AGENT, 0)
+        val r = ScriptUpdater(fetch, store, verifier, url, allowLocalhost = com.danyfy.engine.BuildConfig.DEBUG).update()
         val p = prefs()
         p.edit()
             .putLong(LAST_AT, System.currentTimeMillis())
@@ -260,9 +260,9 @@ object CatalogRuntime {
         val set = scripts
         val p = prefs()
         val c = chain()
-        put("version", kotlinx.serialization.json.JsonPrimitive(set?.version ?: app.myspoti.catalog.BUNDLED_SCRIPTS_VERSION))
+        put("version", kotlinx.serialization.json.JsonPrimitive(set?.version ?: com.danyfy.catalog.BUNDLED_SCRIPTS_VERSION))
         put("source", kotlinx.serialization.json.JsonPrimitive(if (set != null) "cached" else "bundled"))
-        put("bundledVersion", kotlinx.serialization.json.JsonPrimitive(app.myspoti.catalog.BUNDLED_SCRIPTS_VERSION))
+        put("bundledVersion", kotlinx.serialization.json.JsonPrimitive(com.danyfy.catalog.BUNDLED_SCRIPTS_VERSION))
         put("baseUrl", kotlinx.serialization.json.JsonPrimitive(baseUrl()))
         put("overridden", kotlinx.serialization.json.JsonPrimitive(baseUrlOverride() != null))
         put("lastCheck", kotlinx.serialization.json.JsonPrimitive(p.getLong(LAST_AT, 0).takeIf { it > 0 }?.let { java.time.Instant.ofEpochMilli(it).toString() } ?: "never"))

@@ -5,12 +5,12 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import app.myspoti.automix.Analyzer
-import app.myspoti.automix.BeatThis
-import app.myspoti.automix.MixPlan
-import app.myspoti.automix.MixPlanner
-import app.myspoti.automix.TrackAnalysis
-import app.myspoti.automix.DurationBounds
+import com.danyfy.automix.Analyzer
+import com.danyfy.automix.BeatThis
+import com.danyfy.automix.MixPlan
+import com.danyfy.automix.MixPlanner
+import com.danyfy.automix.TrackAnalysis
+import com.danyfy.automix.DurationBounds
 import com.music.spotui.di.Graph
 import com.music.spotui.extensions.ExtensionAudio
 import java.io.File
@@ -25,7 +25,7 @@ import java.util.concurrent.Executors
  * [planFor] gives the transition between two analysed songs. LocalPlayer plays it (see its AutoMix part).
  */
 object AutoMix {
-    private const val PREFS = "myspoti_prefs"
+    private const val PREFS = "danyfy_prefs"
     private const val KEY = "automix_on"
     private const val KEY_DURATION_MIN = "automix_duration_min_seconds"
     private const val KEY_DURATION_MAX = "automix_duration_max_seconds"
@@ -188,43 +188,43 @@ object AutoMix {
     fun changeSegue(value: Boolean) { segue = value; Graph.app.getSharedPreferences(PREFS, 0).edit().putBoolean("automix_segue", value).apply(); com.music.spotui.di.LocalPlayer.autoMixSettingsChanged() }
     val segueActive: Boolean get() = segue && style == 0
 
-    /** The Orpheon planner (on by default), else the compact one it replaces, kept as a way back. */
-    var orpheon by mutableStateOf(Graph.app.getSharedPreferences(PREFS, 0).getBoolean("automix_orpheon", true))
+    /** The DanyFy planner (on by default), else the compact one it replaces, kept as a way back. */
+    var danyfy by mutableStateOf(Graph.app.getSharedPreferences(PREFS, 0).getBoolean("automix_danyfy", true))
         private set
-    fun changeOrpheon(value: Boolean) { orpheon = value; Graph.app.getSharedPreferences(PREFS, 0).edit().putBoolean("automix_orpheon", value).apply(); com.music.spotui.di.LocalPlayer.autoMixSettingsChanged() }
+    fun changeDanyFy(value: Boolean) { danyfy = value; Graph.app.getSharedPreferences(PREFS, 0).edit().putBoolean("automix_danyfy", value).apply(); com.music.spotui.di.LocalPlayer.autoMixSettingsChanged() }
 
-    /** The [app.myspoti.automix.segue.MixIdea]s the Orpheon planner plays with, as their bits: each is one switch of the Mix Lab. */
+    /** The [com.danyfy.automix.segue.MixIdea]s the DanyFy planner plays with, as their bits: each is one switch of the Mix Lab. */
     var ideas by mutableStateOf(Graph.app.getSharedPreferences(PREFS, 0).getInt("automix_ideas",
-        if (app.myspoti.engine.BuildConfig.APPLICATION_ID == "app.myspoti.automixlab") app.myspoti.automix.segue.MixIdea.DEFAULT else 0))
+        if (com.danyfy.engine.BuildConfig.APPLICATION_ID == "com.danyfy.automixlab") com.danyfy.automix.segue.MixIdea.DEFAULT else 0))
         private set
-    fun hasIdea(idea: app.myspoti.automix.segue.MixIdea) = ideas and idea.bit != 0
-    fun changeIdea(idea: app.myspoti.automix.segue.MixIdea, on: Boolean) {
+    fun hasIdea(idea: com.danyfy.automix.segue.MixIdea) = ideas and idea.bit != 0
+    fun changeIdea(idea: com.danyfy.automix.segue.MixIdea, on: Boolean) {
         ideas = if (on) ideas or idea.bit else ideas and idea.bit.inv()
         Graph.app.getSharedPreferences(PREFS, 0).edit().putInt("automix_ideas", ideas).apply()
         com.music.spotui.di.LocalPlayer.autoMixSettingsChanged()
     }
 
-    /** The tempo gap the Orpheon planner may close when the listener asks for the narrowest range. */
-    private const val ORPHEON_NARROW_TEMPO = 0.06
+    /** The tempo gap the DanyFy planner may close when the listener asks for the narrowest range. */
+    private const val DANYFY_NARROW_TEMPO = 0.06
 
     /** The policy's decision for two analysed songs. The listener's settings may only tighten its limits. */
     fun decide(a: TrackAnalysis, b: TrackAnalysis, earliestExit: Double, sameAlbum: Boolean, listener: Float,
-               genreA: app.myspoti.automix.segue.GenreFamily? = null, genreB: app.myspoti.automix.segue.GenreFamily? = null): app.myspoti.automix.segue.SegueDecision {
+               genreA: com.danyfy.automix.segue.GenreFamily? = null, genreB: com.danyfy.automix.segue.GenreFamily? = null): com.danyfy.automix.segue.SegueDecision {
         val s = settings()
-        val d = app.myspoti.automix.segue.SeguePolicy.decide(app.myspoti.automix.segue.SegueRequest(a, b, (earliestExit * 1e6).toLong(),
-            listenerRate = (listener * app.myspoti.automix.segue.SegueFormat.RATE_NOMINAL).toLong(),
-            // The Orpheon planner ramps both songs and keeps its own tempo limits (see OrpheonTuning): the
+        val d = com.danyfy.automix.segue.SeguePolicy.decide(com.danyfy.automix.segue.SegueRequest(a, b, (earliestExit * 1e6).toLong(),
+            listenerRate = (listener * com.danyfy.automix.segue.SegueFormat.RATE_NOMINAL).toLong(),
+            // The DanyFy planner ramps both songs and keeps its own tempo limits (see DanyFyTuning): the
             // listener's range, made for one song held at a fixed speed, only narrows it at its smallest.
-            maxRatePpm = if (orpheon && tempoRange > 0) null else ((if (orpheon) ORPHEON_NARROW_TEMPO else s.maxStretch) * 1e6).toLong(),
+            maxRatePpm = if (danyfy && tempoRange > 0) null else ((if (danyfy) DANYFY_NARROW_TEMPO else s.maxStretch) * 1e6).toLong(),
             maxBars = s.maxBars, eq = djEq, harmonic = harmonic, sameAlbum = sameAlbum,
             durationBounds = configuredDurationBounds(), genreA = genreA, genreB = genreB,
             minBars = s.minBars, fadeSec = doubleArrayOf(6.0, 10.0, 14.0)[mixLength],
-            tuning = app.myspoti.automix.segue.SegueTuning(planner = if (orpheon) app.myspoti.automix.segue.SegueTuning.PLANNER_ORPHEON else app.myspoti.automix.segue.SegueTuning.PLANNER_COMPACT,
-                ideas = if (orpheon) ideas else 0)))
+            tuning = com.danyfy.automix.segue.SegueTuning(planner = if (danyfy) com.danyfy.automix.segue.SegueTuning.PLANNER_DANYFY else com.danyfy.automix.segue.SegueTuning.PLANNER_COMPACT,
+                ideas = if (danyfy) ideas else 0)))
         val plan = d.plan ?: return d
-        if (app.myspoti.automix.segue.SegueDeck.playable(plan)) return d
-        return app.myspoti.automix.segue.SegueDecision(app.myspoti.automix.segue.SegueLevel.NORMAL, null,
-            d.attempts + app.myspoti.automix.segue.SegueAttempt(d.level, app.myspoti.automix.segue.SegueCause.INVALID_PLAN, "the engine cannot play it"))
+        if (com.danyfy.automix.segue.SegueDeck.playable(plan)) return d
+        return com.danyfy.automix.segue.SegueDecision(com.danyfy.automix.segue.SegueLevel.NORMAL, null,
+            d.attempts + com.danyfy.automix.segue.SegueAttempt(d.level, com.danyfy.automix.segue.SegueCause.INVALID_PLAN, "the engine cannot play it"))
     }
 
     // ── Why a song is not mixed (for the screens) ──
@@ -275,7 +275,7 @@ object AutoMix {
     var journalSnapshot by mutableStateOf<List<String>>(emptyList())
         private set
     fun journal(line: String) {
-        app.myspoti.host.android.Logbook.log("automix: $line")
+        com.danyfy.host.android.Logbook.log("automix: $line")
         synchronized(lines) {
             lines.addLast(line)
             while (lines.size > 60) lines.removeFirst()
@@ -293,7 +293,7 @@ object AutoMix {
     private val asked = HashSet<String>()
     private val retry = AnalysisRetry()
     private val fileVersions = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private val streamKeys = ArrayDeque<Pair<app.myspoti.extensions.AudioStream, String>>()
+    private val streamKeys = ArrayDeque<Pair<com.danyfy.extensions.AudioStream, String>>()
     private val baseKeys = java.util.concurrent.ConcurrentHashMap<String, String>()
     @Volatile private var cacheEpoch = 0L
     /** Songs without an analysis for now, and why (shown through [missing]). */
@@ -360,7 +360,7 @@ object AutoMix {
     private fun waitForThePage() {
         if (pageWaited) return
         val end = android.os.SystemClock.elapsedRealtime() + PAGE_WAIT_MS
-        while (android.os.SystemClock.elapsedRealtime() < end && !runCatching { app.myspoti.host.android.MyspotiRuntime.api.ready.value }.getOrDefault(false)) Thread.sleep(250)
+        while (android.os.SystemClock.elapsedRealtime() < end && !runCatching { com.danyfy.host.android.DanyFyRuntime.api.ready.value }.getOrDefault(false)) Thread.sleep(250)
         pageWaited = true
     }
 
@@ -420,7 +420,7 @@ object AutoMix {
      * Saving energy: the app's own energy saver or its data saver applying, the phone's battery
      * saver, or under 20 % and unplugged.
      */
-    internal fun frugal(): Boolean = app.myspoti.power.EnergySettings.state.value.manualSaver || com.music.spotui.data.DataSaver.active || runCatching {
+    internal fun frugal(): Boolean = com.danyfy.power.EnergySettings.state.value.manualSaver || com.music.spotui.data.DataSaver.active || runCatching {
         val power = Graph.app.getSystemService(android.os.PowerManager::class.java)
         val battery = Graph.app.getSystemService(android.os.BatteryManager::class.java)
         power.isPowerSaveMode || (!battery.isCharging && battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) in 0 until 20)

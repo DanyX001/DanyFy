@@ -4,8 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import app.myspoti.extensions.ExtensionPackage
-import app.myspoti.host.android.MyspotiRuntime
+import com.danyfy.extensions.ExtensionPackage
+import com.danyfy.host.android.DanyFyRuntime
 import com.music.spotui.data.api.Response
 import com.music.spotui.data.entity.ContextPageModel
 import com.music.spotui.di.Graph
@@ -32,7 +32,7 @@ import java.io.File
 
 /**
  * The command line's door (`adb shell am broadcast -a <package>.CLI -p <package> --es cmd … --es args64 …
- * --es req <id>`), see docs/cli.md and tools/myspoti-cli. Only the adb shell may send it (DUMP), the
+ * --es req <id>`), see docs/cli.md and tools/danyfy-cli. Only the adb shell may send it (DUMP), the
  * manifest turns it on in debug and beta builds only, and it answers nothing elsewhere. The reply goes
  * to `<external files>/cli/<req>.json` and, cut, to logcat under [TAG].
  */
@@ -59,7 +59,7 @@ class CliReceiver : BroadcastReceiver() {
                 tmp.renameTo(File(dir, "$req.json"))
             }.onFailure { Log.w(TAG, "$req: reply not written: $it") }
             Log.i(TAG, "$req $cmd ${reply.take(3500)}")
-            // 1: the receiver answered (an absent or disabled one leaves 0), how tools/myspoti-cli tells them apart.
+            // 1: the receiver answered (an absent or disabled one leaves 0), how tools/danyfy-cli tells them apart.
             pending.resultCode = 1
             pending.resultData = if (reply.length < 1000) reply else null
             pending.finish()
@@ -69,16 +69,16 @@ class CliReceiver : BroadcastReceiver() {
     private suspend fun run(ctx: Context, c: CliCommand): JsonElement = when (c) {
         CliCommand.Status -> {
           // What the page streams now (bitrate, codec): one bridge call, for the mirror's quality check.
-          val audio = withContext(Dispatchers.Main) { if (MyspotiRuntime.isStarted) MyspotiRuntime.spotify.player.audioInfo() else 0 to "" }
+          val audio = withContext(Dispatchers.Main) { if (DanyFyRuntime.isStarted) DanyFyRuntime.spotify.player.audioInfo() else 0 to "" }
           onMain {
             val np = SongPlayer.nowPlaying.value
             buildJsonObject {
                 put("package", ctx.packageName)
-                put("version", app.myspoti.engine.BuildConfig.VERSION_NAME)
-                put("versionCode", app.myspoti.engine.BuildConfig.VERSION_CODE)
-                put("debug", app.myspoti.engine.BuildConfig.DEBUG)
+                put("version", com.danyfy.engine.BuildConfig.VERSION_NAME)
+                put("versionCode", com.danyfy.engine.BuildConfig.VERSION_CODE)
+                put("debug", com.danyfy.engine.BuildConfig.DEBUG)
                 put("beta", com.music.spotui.data.api.UpdateChecker.isBeta)
-                put("signedIn", ctx.getSharedPreferences("myspoti_prefs", Context.MODE_PRIVATE).getBoolean("LoggedIn", false))
+                put("signedIn", ctx.getSharedPreferences("danyfy_prefs", Context.MODE_PRIVATE).getBoolean("LoggedIn", false))
                 put("playing", SongPlayer.isPlaying())
                 put("uri", np.uri)
                 put("context", np.contextUri)
@@ -108,8 +108,8 @@ class CliReceiver : BroadcastReceiver() {
                     m.uri?.let { put("uri", it) }; m.paused?.let { put("paused", it) }
                     m.remotePositionMs?.let { put("webPositionMs", it) }; m.failedUri?.let { put("failedUri", it) }
                     put("remoteControl", m.remoteControl); m.note?.let { put("note", it) }
-                    if (MyspotiRuntime.isStarted) {
-                        val page = MyspotiRuntime.spotify.player
+                    if (DanyFyRuntime.isStarted) {
+                        val page = DanyFyRuntime.spotify.player
                         val s = page.state.value
                         put("pageUri", s?.item?.uri ?: "")
                         put("pagePaused", s?.isPaused ?: true)
@@ -184,7 +184,7 @@ class CliReceiver : BroadcastReceiver() {
         }
         is CliCommand.ExtWhy -> {
             // Debug builds only: a beta's receiver answers that it is off here (the CLI's exit code 5).
-            if (!app.myspoti.engine.BuildConfig.DEBUG) throw CliError(DISABLED)
+            if (!com.danyfy.engine.BuildConfig.DEBUG) throw CliError(DISABLED)
             // The song playing now: what the decoder reports, read on the player's thread.
             onMain {
                 val t = com.music.spotui.di.LocalPlayer.current()?.uri?.takeIf { it.scheme == com.music.spotui.extensions.ExtensionAudio.SCHEME }
@@ -223,14 +223,14 @@ class CliReceiver : BroadcastReceiver() {
             c.on?.let { com.music.spotui.automix.AutoMix.changeSegue(it) }
             JsonPrimitive(com.music.spotui.automix.AutoMix.segue)
         }
-        is CliCommand.JamJoin -> jamJson(MyspotiRuntime.api.jam.join(c.token))
-        CliCommand.JamStatus -> { MyspotiRuntime.api.jam.refresh(); jamJson(MyspotiRuntime.api.jam.session.value) }
-        CliCommand.JamLeave -> { MyspotiRuntime.api.jam.leave(); JsonNull }
+        is CliCommand.JamJoin -> jamJson(DanyFyRuntime.api.jam.join(c.token))
+        CliCommand.JamStatus -> { DanyFyRuntime.api.jam.refresh(); jamJson(DanyFyRuntime.api.jam.session.value) }
+        CliCommand.JamLeave -> { DanyFyRuntime.api.jam.leave(); JsonNull }
         CliCommand.CatalogStatus -> com.music.spotui.data.catalog.CatalogRuntime.status()
         is CliCommand.Search -> {
             val t0 = android.os.SystemClock.elapsedRealtime()
-            val pageReady = MyspotiRuntime.isStarted && MyspotiRuntime.spotify.ready.value
-            val token = MyspotiRuntime.isStarted && MyspotiRuntime.spotify.http.hasToken()
+            val pageReady = DanyFyRuntime.isStarted && DanyFyRuntime.spotify.ready.value
+            val token = DanyFyRuntime.isStarted && DanyFyRuntime.spotify.http.hasToken()
             val steps = ArrayList<String>()
             var first = -1L
             com.music.spotui.data.api.Api(ctx).searchEverything(c.query).collect { r ->
@@ -245,7 +245,7 @@ class CliReceiver : BroadcastReceiver() {
                 put("pageReadyAtStart", pageReady); put("tokenAtStart", token)
                 put("firstResultsMs", first); put("totalMs", android.os.SystemClock.elapsedRealtime() - t0)
                 put("steps", kotlinx.serialization.json.JsonArray(steps.map { kotlinx.serialization.json.JsonPrimitive(it) }))
-                put("httpFellBack", MyspotiRuntime.spotify.httpGql.fellBack.get())
+                put("httpFellBack", DanyFyRuntime.spotify.httpGql.fellBack.get())
             }
         }
         CliCommand.CatalogUpdate -> {
@@ -257,7 +257,7 @@ class CliReceiver : BroadcastReceiver() {
         }
         is CliCommand.CatalogSource -> {
             // Debug builds only: a beta always fetches the published scripts.
-            if (!app.myspoti.engine.BuildConfig.DEBUG) throw CliError(DISABLED)
+            if (!com.danyfy.engine.BuildConfig.DEBUG) throw CliError(DISABLED)
             if (!com.music.spotui.data.catalog.CatalogRuntime.setBaseUrlOverride(c.url)) throw CliError("catalog.source: refused")
             com.music.spotui.data.catalog.CatalogRuntime.status()
         }
@@ -273,8 +273,8 @@ class CliReceiver : BroadcastReceiver() {
                 null -> Unit
                 "enabled" -> { val on = c.value == "on"; a.set(on); com.music.spotui.di.LocalPlayer.autoMixChanged(on) }
                 "segue" -> a.changeSegue(c.value == "on")
-                "orpheon" -> a.changeOrpheon(c.value == "on")
-                "ideas" -> app.myspoti.automix.segue.MixIdea.values().forEach { a.changeIdea(it, c.value == "on") }
+                "danyfy" -> a.changeDanyFy(c.value == "on")
+                "ideas" -> com.danyfy.automix.segue.MixIdea.values().forEach { a.changeIdea(it, c.value == "on") }
                 "session-dj" -> a.changeSessionDj(c.value == "on")
                 "album-order" -> a.changeAlbumOrder(c.value == "on")
                 "podcasts" -> a.changeMixPodcasts(c.value == "on")
@@ -298,7 +298,7 @@ class CliReceiver : BroadcastReceiver() {
                         throw CliError("automix.settings: max duration must be 0..90 seconds and at least the configured min; 0 means unlimited")
                 }
                 "performance-priority" -> a.changePerformancePriority(c.value == "on")
-                else -> app.myspoti.automix.segue.MixIdea.parse(c.name)?.let { a.changeIdea(it, c.value == "on") }
+                else -> com.danyfy.automix.segue.MixIdea.parse(c.name)?.let { a.changeIdea(it, c.value == "on") }
             }
             AutoMixSettingsSnapshot(
                 enabled = a.on, segue = a.segue, sessionDj = a.sessionDj, albumOrder = a.albumOrder,
@@ -312,8 +312,8 @@ class CliReceiver : BroadcastReceiver() {
                 durationMin = a.minDurationSeconds,
                 durationMax = a.maxDurationSeconds,
                 performancePriority = a.performancePriority,
-                orpheon = a.orpheon,
-                ideas = app.myspoti.automix.segue.MixIdea.values().associate { it.wire to a.hasIdea(it) },
+                danyfy = a.danyfy,
+                ideas = com.danyfy.automix.segue.MixIdea.values().associate { it.wire to a.hasIdea(it) },
             ).json()
         }
         CliCommand.AutoMixNext -> onMain {
@@ -336,7 +336,7 @@ class CliReceiver : BroadcastReceiver() {
         is CliCommand.AutoMixSeek -> onMain { com.music.spotui.di.LocalPlayer.seekTo(c.ms); JsonNull }
         CliCommand.Pause -> onMain { SongPlayer.pause(by = "cli"); JsonNull }
         CliCommand.Devices -> {
-            val d = MyspotiRuntime.spotify.devices
+            val d = DanyFyRuntime.spotify.devices
             runCatching { d.refresh() }
             buildJsonArray {
                 for (x in d.devices.value) add(buildJsonObject {
@@ -345,7 +345,7 @@ class CliReceiver : BroadcastReceiver() {
                 })
             }
         }
-        is CliCommand.Transfer -> { MyspotiRuntime.spotify.devices.transfer(c.deviceId); JsonNull }
+        is CliCommand.Transfer -> { DanyFyRuntime.spotify.devices.transfer(c.deviceId); JsonNull }
         is CliCommand.Volume -> onMain { SongPlayer.setRemoteVolume(c.level); JsonPrimitive(c.level) }
         CliCommand.Resume -> onMain { SongPlayer.play(by = "cli"); JsonNull }
         CliCommand.Next -> onMain { SongPlayer.next(); JsonNull }
@@ -389,7 +389,7 @@ class CliReceiver : BroadcastReceiver() {
         return read
     }
 
-    private fun jamJson(s: app.myspoti.api.JamSession?): JsonElement = if (s == null) JsonNull else buildJsonObject {
+    private fun jamJson(s: com.danyfy.api.JamSession?): JsonElement = if (s == null) JsonNull else buildJsonObject {
         put("id", s.id); put("token", s.joinToken ?: ""); put("host", s.isHost); put("queueOnly", s.queueOnly); put("listensHere", s.listensHere)
         put("members", JsonArray(s.members.map { m -> JsonPrimitive(m.name + if (m.host) " (host)" else "") }))
     }
@@ -397,16 +397,16 @@ class CliReceiver : BroadcastReceiver() {
     private suspend fun <T> onMain(block: () -> T): T = withContext(Dispatchers.Main) { block() }
 
     companion object {
-        const val TAG = "MyspotiCli"
+        const val TAG = "DanyFyCli"
 
-        /** The error of a command this build does not have (tools/myspoti-cli exits with 5 on it). */
+        /** The error of a command this build does not have (tools/danyfy-cli exits with 5 on it). */
         const val DISABLED = "disabled in this build"
 
         /** How long `play` waits for its context's songs (Android Auto's own wait), within the CLI's 40 s. */
         private const val READ_MS = 15_000L
 
         /** Debug and beta builds; the manifest leaves the receiver off in the others too. */
-        val enabled: Boolean get() = app.myspoti.engine.BuildConfig.DEBUG || com.music.spotui.data.api.UpdateChecker.isBeta
+        val enabled: Boolean get() = com.danyfy.engine.BuildConfig.DEBUG || com.music.spotui.data.api.UpdateChecker.isBeta
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

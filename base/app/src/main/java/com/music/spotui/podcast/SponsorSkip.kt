@@ -4,8 +4,8 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import app.myspoti.host.android.Logbook
-import app.myspoti.host.android.MyspotiRuntime
+import com.danyfy.host.android.Logbook
+import com.danyfy.host.android.DanyFyRuntime
 import com.music.spotui.data.preferences.SponsorBlockPref
 import com.music.spotui.di.SongPlayer
 import kotlinx.coroutines.Dispatchers
@@ -55,7 +55,7 @@ object SponsorSkip {
     private var tracker: SkipTracker? = null
 
     fun init() {
-        MyspotiRuntime.scope.launch(Dispatchers.Main) {
+        DanyFyRuntime.scope.launch(Dispatchers.Main) {
             while (true) {
                 // Off, or no episode playing: nothing to look at until that changes (it looked
                 // every 3 s for the life of the process, SponsorBlock on or off).
@@ -118,7 +118,7 @@ object SponsorSkip {
         lookup?.cancel()
         lookupUri = uri
         failedAt = 0L
-        lookup = MyspotiRuntime.scope.launch(Dispatchers.IO) {
+        lookup = DanyFyRuntime.scope.launch(Dispatchers.IO) {
             val id = uri.substringAfterLast(':')
             val found = runCatching { segmentsFor(id) }
                 .onFailure { Log.w(TAG, "lookup failed: ${it.message}") }
@@ -154,7 +154,7 @@ object SponsorSkip {
             .addQueryParameter("categories", categories)
             .addQueryParameter("actionTypes", "[\"skip\"]")
             .build()
-        val request = Request.Builder().url(url).header("X-CLIENT-NAME", "Myspoti").build()
+        val request = Request.Builder().url(url).header("X-CLIENT-NAME", "DanyFy").build()
         return http.newCall(request).execute().use { r ->
             when {
                 // No segment for any id of that prefix.

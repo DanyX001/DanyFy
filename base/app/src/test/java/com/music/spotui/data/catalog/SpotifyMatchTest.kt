@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 package com.music.spotui.data.catalog
 
-import app.myspoti.api.Track
+import com.danyfy.api.Track
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -32,8 +32,8 @@ class SpotifyMatchTest {
     @Test fun noAnswerAtAllSaysSpotifyDidNotAnswerNotThatTheSongIsMissing() = runBlocking {
         val r = SpotifyMatch.withRetries(longArrayOf(1, 1)) { SpotifyMatch.Unavailable("network") }
         assertTrue(r is SpotifyMatch.Unavailable)
-        assertEquals(app.myspoti.engine.R.string.metadata_spotify_no_answer, SpotifyMatch.message(r))
-        assertEquals(app.myspoti.engine.R.string.metadata_not_on_spotify, SpotifyMatch.message(SpotifyMatch.Absent))
+        assertEquals(com.danyfy.engine.R.string.metadata_spotify_no_answer, SpotifyMatch.message(r))
+        assertEquals(com.danyfy.engine.R.string.metadata_not_on_spotify, SpotifyMatch.message(SpotifyMatch.Absent))
         assertNull(SpotifyMatch.message(found))
     }
 }

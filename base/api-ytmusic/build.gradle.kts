@@ -23,6 +23,6 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
     // The page script is run under Node (when installed) against a stand-in of the page.
-    systemProperty("myspoti.node", providers.gradleProperty("node").getOrElse("node"))
+    systemProperty("danyfy.node", providers.gradleProperty("node").getOrElse("node"))
     testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

@@ -4,12 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
-import app.myspoti.host.android.Logbook
-import app.myspoti.host.android.MyspotiRuntime
-import app.myspoti.pass.PassCookie
-import app.myspoti.pass.PassExtension
-import app.myspoti.pass.PassPayload
-import app.myspoti.pass.PassPref
+import com.danyfy.host.android.Logbook
+import com.danyfy.host.android.DanyFyRuntime
+import com.danyfy.pass.PassCookie
+import com.danyfy.pass.PassExtension
+import com.danyfy.pass.PassPayload
+import com.danyfy.pass.PassPref
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.completeWith
 import kotlinx.serialization.json.Json
@@ -30,7 +30,7 @@ object PassAndroid {
     /** Preferences of this device only (its state, its ids, the web view's own), never sent. */
     private val NOT_SENT = setOf(
         "WebViewChromiumPrefs", "AwOriginVisitLoggerPrefs", "last_exit", "web_player", "library_outbox",
-        "extension_answers", "extension_isrcs", "catalog_scripts", "myspoti_last_track", "support_reminder",
+        "extension_answers", "extension_isrcs", "catalog_scripts", "danyfy_last_track", "support_reminder",
         "new_releases", "RecentItems",
     )
     private val NOT_SENT_PARTS = listOf("token", "device", "fingerprint", "profileinstaller", "android.app.", "cli", "pass")
@@ -39,7 +39,7 @@ object PassAndroid {
     private fun extensionsDir(c: Context) = File(c.filesDir, "extensions")
 
     /** Keys of a sent file that stay this device's own: whether its permissions were asked here. */
-    private val OWN_KEYS = mapOf("myspoti_prefs" to setOf("SetupDone"))
+    private val OWN_KEYS = mapOf("danyfy_prefs" to setOf("SetupDone"))
     private fun sentKey(file: String, key: String) = key !in OWN_KEYS[file].orEmpty()
 
     private fun sent(name: String) = name !in NOT_SENT && NOT_SENT_PARTS.none { name.contains(it, ignoreCase = true) }
@@ -65,7 +65,7 @@ object PassAndroid {
             .associate { it.relativeTo(root).path to b64.encodeToString(it.readBytes()) }
         val extensions = extensions(c)
         val cookies = onMain {
-            MyspotiRuntime.host.cookies().getCookie(SPOTIFY).orEmpty().split(';').mapNotNull { part ->
+            DanyFyRuntime.host.cookies().getCookie(SPOTIFY).orEmpty().split(';').mapNotNull { part ->
                 val name = part.substringBefore('=').trim()
                 if (name.isEmpty() || !part.contains('=')) null else PassCookie(name, part.substringAfter('=').trim())
             }
@@ -129,7 +129,7 @@ object PassAndroid {
             val done = java.util.concurrent.CountDownLatch(1)
             Handler(Looper.getMainLooper()).post {
                 runCatching {
-                    val jar = MyspotiRuntime.host.cookies()
+                    val jar = DanyFyRuntime.host.cookies()
                     for (cookie in p.cookies) jar.setCookie(SPOTIFY, "${cookie.name}=${cookie.value}; Domain=.spotify.com; Path=/; Max-Age=31536000; Secure")
                     jar.flush()
                 }

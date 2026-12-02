@@ -33,9 +33,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import app.myspoti.api.account.AccountProviders
-import app.myspoti.ytmusic.Ytm
-import app.myspoti.engine.R
+import com.danyfy.api.account.AccountProviders
+import com.danyfy.ytmusic.Ytm
+import com.danyfy.engine.R
 import com.music.spotui.di.YtmRuntime
 
 /** The name of an account provider, as the service writes it (never translated), or "None". */
@@ -52,13 +52,13 @@ fun accountProviderLabel(id: String): String = when (id) {
 fun ytmStatusText(includeSyncNote: Boolean = true, signedOutText: String? = null): String {
     val ytm = YtmRuntime
     androidx.compose.runtime.LaunchedEffect(ytm.signedIn) {
-        if (ytm.signedIn) ytm.checkAvailability(force = ytm.availability != app.myspoti.ytmusic.YtmAvailability.AVAILABLE)
+        if (ytm.signedIn) ytm.checkAvailability(force = ytm.availability != com.danyfy.ytmusic.YtmAvailability.AVAILABLE)
     }
     val status = when {
         !ytm.signedIn -> signedOutText ?: stringResource(R.string.settings_ytm_signed_out)
-        ytm.availability == app.myspoti.ytmusic.YtmAvailability.UNAVAILABLE_IN_REGION ->
+        ytm.availability == com.danyfy.ytmusic.YtmAvailability.UNAVAILABLE_IN_REGION ->
             stringResource(R.string.settings_ytm_signed_in_unavailable)
-        ytm.availability == app.myspoti.ytmusic.YtmAvailability.ERROR ->
+        ytm.availability == com.danyfy.ytmusic.YtmAvailability.ERROR ->
             stringResource(R.string.settings_ytm_signed_in_error)
         ytm.checkingAvailability -> stringResource(R.string.settings_ytm_checking)
         else -> stringResource(R.string.settings_ytm_signed_in)

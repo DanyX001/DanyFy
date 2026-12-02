@@ -8,7 +8,7 @@ plugins {
 }
 
 android {
-    namespace = "app.myspoti.engine.android"
+    namespace = "com.danyfy.engine.android"
     compileSdk = 37
 
     defaultConfig {

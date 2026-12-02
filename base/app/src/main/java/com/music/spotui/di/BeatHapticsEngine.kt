@@ -10,7 +10,7 @@ import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import com.music.spotui.rust.OrpheonRustAudio
+import com.music.spotui.rust.DanyFyRustAudio
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -28,7 +28,7 @@ import kotlin.math.roundToLong
  * Real-time, audio-synchronized Bass & Vocal Beat Haptic Engine for DanyFy.
  *
  * Driven by:
- * 1. The native Rust multi-band DSP + circular tempo/phase tracker (`liborpheon_rust.so`)
+ * 1. The native Rust multi-band DSP + circular tempo/phase tracker (`libdanyfy_rust.so`)
  *    inside [EqualizerProcessor], detecting sub-bass/kick (`30-145 Hz`), snare (`145-360 Hz`),
  *    and center-weighted vocal phrases (`320-2600 Hz`, side-suppressed).
  * 2. [AudioSyncClock] + [BeatSyncSink], compensating Media3's `0.5-2.0 s` `AudioTrack` ring
@@ -241,9 +241,9 @@ object BeatHapticsEngine {
             else -> 1 // normal
         }
         val useNativeDsp = enabled && this.mode != "pulse_bpm"
-        if (OrpheonRustAudio.available) {
+        if (DanyFyRustAudio.available) {
             runCatching {
-                OrpheonRustAudio.nativeConfigureBeatDetector(
+                DanyFyRustAudio.nativeConfigureBeatDetector(
                     useNativeDsp,
                     modeCode,
                     sensCode,
@@ -670,7 +670,7 @@ object BeatHapticsEngine {
         }
     }
 
-    /** Handles JSON commands from `myspoti.haptics` in extensions. */
+    /** Handles JSON commands from `danyfy.haptics` in extensions. */
     fun handleExtensionCommand(extensionId: String, commandJson: String): String {
         val obj = runCatching { Json.parseToJsonElement(commandJson).jsonObject }.getOrNull()
             ?: return stateJson()
