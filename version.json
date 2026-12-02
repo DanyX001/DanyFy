@@ -1,9 +1,9 @@
 {
-  "version": "1.0.254",
-  "versionCode": 254,
+  "version": "1.0.255",
+  "versionCode": 255,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.254-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.254-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.254-Universal.apk",
-  "notes": "- YouTube Music Library, Liked Music & Playlists: Selecting YouTube Music under Settings > Accounts now reads Liked Songs, playlists, and Home history/playlists directly from your signed-in YouTube Music account, isolates account caches on provider switch/sign-out, and stops waiting 30s on Spotify when Spotify is not loaded\n- Direct Audio Extension Playback for YT Music: Playing or queueing YouTube Music tracks and playlists now routes directly to active audio-source extensions without requiring a Spotify account or counterpart Spotify match\n- YouTube Music Regional Availability Detection: Accurately detects and surfaces when YouTube Music is unavailable in your country or region (such as Moldova) instead of showing a misleading \"Signed in\" status"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.255-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.255-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.255-Universal.apk",
+  "notes": "- Instant Zero-Lag Swipe-Back & Settings Cancel Fix: Fixed the Settings subpage peek-and-release bug where cancelling a back peek replayed a reverse animation and peeked back out on its own\n- Responsive Edge & Screen Swipe-Back: Removed NavHost warm-up restarts, added faster left-bezel lock activation, bounded cancel/commit spring tails, and allowed grabbing mid-return without lockout"
 }

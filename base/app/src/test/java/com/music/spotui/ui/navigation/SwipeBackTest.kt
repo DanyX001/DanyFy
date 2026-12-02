@@ -16,8 +16,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import com.music.spotui.ui.immersive.pages.SettingsPage
+import com.music.spotui.ui.immersive.pages.SettingsStackHost
+import com.music.spotui.ui.immersive.pages.depth
 import com.music.spotui.ui.immersive.shell.FloatingTabBar
 import com.music.spotui.ui.immersive.shell.GlassPillMotion
 import com.music.spotui.ui.immersive.shell.StickyDragMath
@@ -43,8 +47,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import com.music.spotui.data.preferences.Look
 import com.music.spotui.di.Graph
-import com.music.spotui.ui.immersive.pages.SettingsPage
-import com.music.spotui.ui.immersive.pages.depth
 import com.music.spotui.ui.look.LocalLook
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -69,6 +71,8 @@ class SwipeBackTest {
         Graph.init(ApplicationProvider.getApplicationContext())
         SwipeBackState.endInteractive()
         SwipeBackState.tabSlideDirection = 0
+        SwipeBackState.navHostAttached = false
+        while (SwipeBackState.directBackDepth > 0) SwipeBackState.popDirectBack()
         HomeLibraryPagerState.reset()
         while (SwipeBackState.blocked) SwipeBackState.popBlock()
     }
@@ -77,6 +81,8 @@ class SwipeBackTest {
     fun resetState() {
         SwipeBackState.endInteractive()
         SwipeBackState.tabSlideDirection = 0
+        SwipeBackState.navHostAttached = false
+        while (SwipeBackState.directBackDepth > 0) SwipeBackState.popDirectBack()
         HomeLibraryPagerState.reset()
         while (SwipeBackState.blocked) SwipeBackState.popBlock()
     }
@@ -844,5 +850,203 @@ class SwipeBackTest {
         assertEquals(0f, motion.stretchX, 0.001f)
         assertEquals(0f, motion.stretchY, 0.001f)
         assertTrue(motion.isFlat)
+    }
+
+    @Test
+    fun edgeRightLockTriggersEarlierInLeftBezelThanBody() {
+        assertTrue(SwipeBackMath.isEdgeRightLock(dx = 10f, dy = 2f, touchSlop = 16f))
+        assertFalse(SwipeBackMath.isHorizontalRightLock(dx = 10f, dy = 2f, touchSlop = 16f))
+        assertFalse(SwipeBackMath.isEdgeRightLock(dx = 6f, dy = 10f, touchSlop = 16f))
+    }
+
+    @Test
+    fun settingsStackHostPeekCancelReturnsCleanlyToZeroWithoutRePeeking() {
+        val stack = mutableStateListOf(SettingsPage.Data)
+        val postReleaseOffsets = mutableListOf<Float>()
+        var trackingRelease = false
+        var peekedMax = 0f
+
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                InteractiveSwipeBackContainer(
+                    enabled = true,
+                    modifier = Modifier.width(360.dp).height(640.dp).testTag("settingsSwipe"),
+                ) {
+                    SettingsStackHost(
+                        stack = stack,
+                        rootPage = SettingsPage.Root,
+                        depthOf = SettingsPage::depth,
+                        onLayerOffsetFraction = { page, frac ->
+                            if (page == SettingsPage.Data) {
+                                if (frac > peekedMax) peekedMax = frac
+                                if (trackingRelease) postReleaseOffsets += frac
+                            }
+                        },
+                    ) { p ->
+                        Box(Modifier.fillMaxSize().testTag("page_${p.name}"))
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.onNodeWithTag("settingsSwipe").performTouchInput {
+                down(Offset(width * 0.12f, centerY))
+                repeat(6) { i ->
+                    advanceEventTime(32L)
+                    moveTo(Offset(width * 0.12f + width * 0.18f * (i + 1) / 6f, centerY))
+                }
+            }
+            repeat(3) { rule.mainClock.advanceTimeByFrame() }
+            assertTrue("expected Settings Data page to follow peek drag, max=$peekedMax", peekedMax > 0.08f)
+
+            trackingRelease = true
+            rule.onNodeWithTag("settingsSwipe").performTouchInput {
+                advanceEventTime(120L)
+                up()
+            }
+            repeat(40) { rule.mainClock.advanceTimeByFrame() }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        rule.waitForIdle()
+
+        assertEquals(listOf(SettingsPage.Data), stack.toList())
+        assertTrue("expected release frames recorded", postReleaseOffsets.isNotEmpty())
+        val zeroIdx = postReleaseOffsets.indexOfFirst { it <= 0.002f }
+        assertTrue("expected release to reach 0f cleanly: $postReleaseOffsets", zeroIdx >= 0)
+        // Once settled to 0f, it must NEVER peek back right (> 0.002f) on its own.
+        val afterZero = postReleaseOffsets.drop(zeroIdx)
+        assertTrue(
+            "page re-peeked after returning to 0f: $afterZero",
+            afterZero.all { it <= 0.002f && it >= -0.001f },
+        )
+        assertFalse(SwipeBackState.interactive)
+    }
+
+    @Test
+    fun settingsStackHostSystemPredictiveCancelRewindsWithoutRePeeking() {
+        val stack = mutableStateListOf(SettingsPage.Crossfade)
+        val rewindOffsets = mutableListOf<Float>()
+        var recordRewind = false
+
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                SettingsStackHost(
+                    stack = stack,
+                    rootPage = SettingsPage.Root,
+                    depthOf = SettingsPage::depth,
+                    modifier = Modifier.width(360.dp).height(640.dp),
+                    onLayerOffsetFraction = { page, frac ->
+                        if (recordRewind && page == SettingsPage.Crossfade) rewindOffsets += frac
+                    },
+                ) { p ->
+                    Box(Modifier.fillMaxSize().testTag("sys_${p.name}"))
+                }
+            }
+        }
+        rule.waitForIdle()
+
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.runOnUiThread {
+                val dispatcher = rule.activity.onBackPressedDispatcher
+                dispatcher.dispatchOnBackStarted(BackEventCompat(10f, 300f, 0f, BackEventCompat.EDGE_LEFT))
+                dispatcher.dispatchOnBackProgressed(BackEventCompat(80f, 300f, 0.25f, BackEventCompat.EDGE_LEFT))
+            }
+            repeat(3) { rule.mainClock.advanceTimeByFrame() }
+
+            recordRewind = true
+            rule.runOnUiThread {
+                rule.activity.onBackPressedDispatcher.dispatchOnBackCancelled()
+            }
+            repeat(30) { rule.mainClock.advanceTimeByFrame() }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        rule.waitForIdle()
+
+        assertEquals(listOf(SettingsPage.Crossfade), stack.toList())
+        val zeroIdx = rewindOffsets.indexOfFirst { it <= 0.002f }
+        assertTrue("expected rewind to reach 0f cleanly: $rewindOffsets", zeroIdx >= 0)
+        val afterZero = rewindOffsets.drop(zeroIdx)
+        assertTrue("system cancel re-peeked after 0f: $afterZero", afterZero.all { it <= 0.002f && it >= -0.001f })
+    }
+
+    @Test
+    fun settingsStackHostCommitSwipePopCleanly() {
+        val stack = mutableStateListOf(SettingsPage.Data)
+
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                InteractiveSwipeBackContainer(
+                    enabled = true,
+                    modifier = Modifier.width(360.dp).height(640.dp).testTag("settingsCommit"),
+                ) {
+                    SettingsStackHost(
+                        stack = stack,
+                        rootPage = SettingsPage.Root,
+                        depthOf = SettingsPage::depth,
+                    ) { p ->
+                        Box(Modifier.fillMaxSize().testTag("commit_${p.name}"))
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithTag("settingsCommit").performTouchInput {
+            swipeRight(startX = width * 0.08f, endX = width * 0.85f, durationMillis = 280)
+        }
+        rule.waitForIdle()
+
+        assertTrue("expected Data page to be popped after commit swipe", stack.isEmpty())
+    }
+
+    @Test
+    fun interruptingCancelSpringImmediatelyResumesDragWithoutLockout() {
+        val cb = registerBackRecorder()
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                InteractiveSwipeBackContainer(
+                    enabled = true,
+                    modifier = Modifier.width(360.dp).height(640.dp).testTag("interruptSwipe"),
+                ) {
+                    Box(Modifier.fillMaxSize())
+                }
+            }
+        }
+        rule.waitForIdle()
+
+        rule.mainClock.autoAdvance = false
+        try {
+            // Start a short peek and release so the cancel spring is actively settling.
+            rule.onNodeWithTag("interruptSwipe").performTouchInput {
+                down(Offset(width * 0.10f, centerY))
+                repeat(4) { i ->
+                    advanceEventTime(40L)
+                    moveTo(Offset(width * 0.10f + width * 0.14f * (i + 1) / 4f, centerY))
+                }
+                advanceEventTime(120L)
+                up()
+            }
+            repeat(2) { rule.mainClock.advanceTimeByFrame() }
+            assertTrue("expected SwipeBackState to remain active mid-cancel spring", SwipeBackState.interactive)
+
+            // Immediately grab again mid-spring and swipe past commit threshold without waiting.
+            rule.onNodeWithTag("interruptSwipe").performTouchInput {
+                swipeRight(startX = width * 0.10f, endX = width * 0.85f, durationMillis = 220)
+            }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        rule.waitForIdle()
+
+        assertEquals(1, cb.started)
+        assertEquals(1, cb.handled)
+        assertEquals(0, cb.cancelled)
+        assertFalse(SwipeBackState.interactive)
     }
 }

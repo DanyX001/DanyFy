@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.music.spotui.di.Haptics
 import com.music.spotui.ui.look.rememberReduceMotion
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -63,6 +64,10 @@ internal object SwipeBackMath {
 
     fun isHorizontalRightLock(dx: Float, dy: Float, touchSlop: Float): Boolean =
         dx > touchSlop && dx > abs(dy) * 1.25f
+
+    /** Faster lock along the left bezel where no horizontal child scrollables start. */
+    fun isEdgeRightLock(dx: Float, dy: Float, touchSlop: Float): Boolean =
+        dx > touchSlop * 0.45f && dx > abs(dy) * 1.15f
 
     fun isHorizontalLeftLock(dx: Float, dy: Float, touchSlop: Float): Boolean =
         dx < -touchSlop && abs(dx) > abs(dy) * 1.25f
@@ -127,6 +132,22 @@ internal object SwipeBackState {
     @Volatile
     var tabSlideDirection: Int = 0
 
+    /** Set while a navigation-level commit animation is completing (blocks duplicate pops). */
+    @Volatile
+    var committing: Boolean = false
+
+    /** True while [MyNavHost] is mounted, allowing [InteractiveSwipeBackContainer] to guard first-frame seek. */
+    @Volatile
+    var navHostAttached: Boolean = false
+
+    /** Positive when a nested custom-stack handler (e.g. ImmersiveSettings) handles predictive back directly. */
+    @Volatile
+    var directBackDepth: Int = 0
+
+    /** Flips true once NavHost's outgoing transition actually begins seeking. */
+    @Volatile
+    var navSeekPrepared: Boolean = false
+
     val blocked: Boolean get() = blockCount > 0
 
     fun beginInteractive(initialProgress: Float) {
@@ -141,6 +162,8 @@ internal object SwipeBackState {
     fun endInteractive() {
         interactive = false
         activeProgress = 0f
+        navSeekPrepared = false
+        committing = false
     }
 
     internal fun pushBlock() {
@@ -149,6 +172,14 @@ internal object SwipeBackState {
 
     internal fun popBlock() {
         if (blockCount > 0) blockCount--
+    }
+
+    internal fun pushDirectBack() {
+        directBackDepth++
+    }
+
+    internal fun popDirectBack() {
+        if (directBackDepth > 0) directBackDepth--
     }
 }
 
@@ -191,7 +222,10 @@ fun InteractiveSwipeBackContainer(
     val scope = rememberCoroutineScope()
     val reduceMotion = rememberReduceMotion()
     val density = LocalDensity.current
-    var animating by remember { mutableStateOf(false) }
+    var committing by remember { mutableStateOf(false) }
+    var backSessionActive by remember { mutableStateOf(false) }
+    var backSettleJob by remember { mutableStateOf<Job?>(null) }
+    var tabSettleJob by remember { mutableStateOf<Job?>(null) }
     val tabOffset = remember { Animatable(0f) }
 
     val blocked = SwipeBackState.blocked
@@ -204,6 +238,24 @@ fun InteractiveSwipeBackContainer(
     val swipeRightTabState by rememberUpdatedState(onSwipeRightTab.takeIf { canSwipeRightTab })
     val reduceState by rememberUpdatedState(reduceMotion)
     val densityState by rememberUpdatedState(density.density)
+    val edgeStartPxState by rememberUpdatedState(with(density) { 20.dp.toPx() })
+
+    DisposableEffect(dispatcher) {
+        onDispose {
+            val prevBack = backSettleJob
+            backSettleJob = null
+            prevBack?.cancel()
+            val prevTab = tabSettleJob
+            tabSettleJob = null
+            prevTab?.cancel()
+            if (backSessionActive && !committing) {
+                dispatcher?.dispatchOnBackCancelled()
+            }
+            backSessionActive = false
+            committing = false
+            SwipeBackState.endInteractive()
+        }
+    }
 
     val excludeLeftThumbBand = excludeLeftEdge || canSwipeRightTab
     val gestureModifier = if (!excludeLeftThumbBand) {
@@ -231,12 +283,13 @@ fun InteractiveSwipeBackContainer(
                         val allowBack = canSwipeBackState
                         val leftAction = swipeLeftTabState
                         val rightAction = swipeRightTabState
-                        if ((!allowBack && leftAction == null && rightAction == null) || animating) {
+                        if ((!allowBack && leftAction == null && rightAction == null) || committing) {
                             return@awaitEachGesture
                         }
 
                         val widthPx = size.width.toFloat().coerceAtLeast(1f)
                         val slop = viewConfiguration.touchSlop
+                        val fromLeftEdge = down.position.x <= edgeStartPxState
                         var totalDx = 0f
                         var totalDy = 0f
                         var lockMode = 0 // 1 = back, 2 = left-tab (Home->Library), 3 = right-tab (Library->Home)
@@ -253,9 +306,13 @@ fun InteractiveSwipeBackContainer(
                             totalDy += d.y
                             lastPos = change.position
                             lastUptime = change.uptimeMillis
-                            if (abs(totalDy) > slop && abs(totalDy) >= abs(totalDx)) return@awaitEachGesture
+                            if (abs(totalDy) > slop && abs(totalDy) > abs(totalDx) * 1.2f) return@awaitEachGesture
 
-                            val rightLock = SwipeBackMath.isHorizontalRightLock(totalDx, totalDy, slop)
+                            val rightLock = if (fromLeftEdge && allowBack) {
+                                SwipeBackMath.isEdgeRightLock(totalDx, totalDy, slop)
+                            } else {
+                                SwipeBackMath.isHorizontalRightLock(totalDx, totalDy, slop)
+                            }
                             val leftLock = SwipeBackMath.isHorizontalLeftLock(totalDx, totalDy, slop)
                             if (rightLock) {
                                 lockMode = when {
@@ -280,18 +337,44 @@ fun InteractiveSwipeBackContainer(
                         tracker.addPosition(lastUptime, lastPos)
 
                         if (lockMode == 1) {
-                            var dragPx = (totalDx - slop * 0.4f).coerceIn(0f, widthPx)
-                            var progress = (dragPx / widthPx).coerceIn(0.001f, 0.999f)
-                            var detentArmed = progress >= SwipeBackMath.COMMIT_FRACTION
-                            if (detentArmed) Haptics.threshold(true)
+                            // If a cancel return spring is still settling, pick up smoothly from its progress.
+                            val resumeProgress = if (backSessionActive) SwipeBackState.activeProgress else 0f
+                            val prevSettle = backSettleJob
+                            backSettleJob = null
+                            prevSettle?.cancel()
+                            val startedFresh = !backSessionActive
 
-                            SwipeBackState.beginInteractive(progress)
-                            dispatcher.dispatchOnBackStarted(
-                                BackEventCompat(lastPos.x, lastPos.y, 0f, BackEventCompat.EDGE_LEFT),
-                            )
-                            dispatcher.dispatchOnBackProgressed(
-                                BackEventCompat(lastPos.x, lastPos.y, progress, BackEventCompat.EDGE_LEFT),
-                            )
+                            var dragPx = if (startedFresh) {
+                                val lead = if (fromLeftEdge) slop * 0.3f else slop * 0.4f
+                                (totalDx - lead).coerceIn(1f, widthPx)
+                            } else {
+                                (resumeProgress * widthPx + totalDx).coerceIn(1f, widthPx)
+                            }
+                            var progress = (dragPx / widthPx).coerceIn(0.002f, 0.999f)
+                            var detentArmed = progress >= SwipeBackMath.COMMIT_FRACTION
+                            if (startedFresh && detentArmed) Haptics.threshold(true)
+
+                            val waitNavSeek = startedFresh && !reduceState &&
+                                SwipeBackState.navHostAttached && SwipeBackState.directBackDepth == 0
+                            val dragStartNs = System.nanoTime()
+                            var pendingNavDispatch = false
+
+                            if (startedFresh) {
+                                SwipeBackState.navSeekPrepared = false
+                                SwipeBackState.beginInteractive(progress)
+                                backSessionActive = true
+                                dispatcher.dispatchOnBackStarted(
+                                    BackEventCompat(lastPos.x, lastPos.y, 0f, BackEventCompat.EDGE_LEFT),
+                                )
+                                dispatcher.dispatchOnBackProgressed(
+                                    BackEventCompat(lastPos.x, lastPos.y, progress, BackEventCompat.EDGE_LEFT),
+                                )
+                            } else {
+                                SwipeBackState.beginInteractive(progress)
+                                dispatcher.dispatchOnBackProgressed(
+                                    BackEventCompat(lastPos.x, lastPos.y, progress, BackEventCompat.EDGE_LEFT),
+                                )
+                            }
 
                             var cancelled = false
                             while (true) {
@@ -315,6 +398,20 @@ fun InteractiveSwipeBackContainer(
                                     Haptics.threshold(false)
                                 }
                                 SwipeBackState.updateProgress(progress)
+                                val navWarmupHolding = waitNavSeek &&
+                                    !SwipeBackState.navSeekPrepared &&
+                                    (System.nanoTime() - dragStartNs) < 56_000_000L
+                                if (navWarmupHolding) {
+                                    pendingNavDispatch = true
+                                } else {
+                                    pendingNavDispatch = false
+                                    dispatcher.dispatchOnBackProgressed(
+                                        BackEventCompat(lastPos.x, lastPos.y, progress, BackEventCompat.EDGE_LEFT),
+                                    )
+                                }
+                            }
+
+                            if (pendingNavDispatch) {
                                 dispatcher.dispatchOnBackProgressed(
                                     BackEventCompat(lastPos.x, lastPos.y, progress, BackEventCompat.EDGE_LEFT),
                                 )
@@ -323,42 +420,78 @@ fun InteractiveSwipeBackContainer(
                             val vx = tracker.calculateVelocity().x
                             val commit = SwipeBackMath.shouldCommit(progress, vx, densityState, cancelled)
                             val releasePos = lastPos
-                            animating = true
-                            scope.launch {
-                                try {
-                                    val anim = Animatable(progress)
-                                    val target = if (commit) 1f else 0f
-                                    val initialV = if (commit) {
-                                        (vx / widthPx).coerceAtLeast(0f)
-                                    } else {
-                                        (vx / widthPx).coerceAtMost(0f)
-                                    }
-                                    val spec = if (reduceState) {
-                                        snap()
-                                    } else {
-                                        spring(
-                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                            stiffness = if (commit) 520f else 560f,
-                                            visibilityThreshold = 0.002f,
-                                        )
-                                    }
-                                    anim.animateTo(target, animationSpec = spec, initialVelocity = initialV) {
-                                        val p = value.coerceIn(0f, 1f)
-                                        SwipeBackState.updateProgress(p)
+                            if (commit) {
+                                committing = true
+                                SwipeBackState.committing = true
+                                scope.launch {
+                                    try {
+                                        val anim = Animatable(progress).apply { updateBounds(lowerBound = 0f, upperBound = 1f) }
+                                        val initialV = (vx / widthPx).coerceAtLeast(0f)
+                                        val spec = if (reduceState) {
+                                            snap()
+                                        } else {
+                                            spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = 560f,
+                                                visibilityThreshold = 0.002f,
+                                            )
+                                        }
+                                        anim.animateTo(1f, animationSpec = spec, initialVelocity = initialV) {
+                                            val p = value.coerceIn(0f, 1f)
+                                            SwipeBackState.updateProgress(p)
+                                            dispatcher.dispatchOnBackProgressed(
+                                                BackEventCompat(releasePos.x, releasePos.y, p, BackEventCompat.EDGE_LEFT),
+                                            )
+                                        }
+                                        SwipeBackState.updateProgress(1f)
                                         dispatcher.dispatchOnBackProgressed(
-                                            BackEventCompat(releasePos.x, releasePos.y, p, BackEventCompat.EDGE_LEFT),
+                                            BackEventCompat(releasePos.x, releasePos.y, 1f, BackEventCompat.EDGE_LEFT),
                                         )
-                                    }
-                                    if (commit) {
                                         dispatcher.onBackPressed()
-                                    } else {
-                                        dispatcher.dispatchOnBackCancelled()
+                                        withFrameNanos { }
+                                    } finally {
+                                        backSessionActive = false
+                                        committing = false
+                                        SwipeBackState.endInteractive()
                                     }
-                                    withFrameNanos { }
-                                } finally {
-                                    SwipeBackState.endInteractive()
-                                    animating = false
                                 }
+                            } else {
+                                var thisSettleJob: Job? = null
+                                thisSettleJob = scope.launch {
+                                    try {
+                                        val anim = Animatable(progress).apply { updateBounds(lowerBound = 0f, upperBound = 1f) }
+                                        val initialV = (vx / widthPx).coerceAtMost(0f)
+                                        val spec = if (reduceState) {
+                                            snap()
+                                        } else {
+                                            spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = 640f,
+                                                visibilityThreshold = 0.002f,
+                                            )
+                                        }
+                                        anim.animateTo(0f, animationSpec = spec, initialVelocity = initialV) {
+                                            val p = value.coerceIn(0f, 1f)
+                                            SwipeBackState.updateProgress(p)
+                                            dispatcher.dispatchOnBackProgressed(
+                                                BackEventCompat(releasePos.x, releasePos.y, p, BackEventCompat.EDGE_LEFT),
+                                            )
+                                        }
+                                        SwipeBackState.updateProgress(0f)
+                                        dispatcher.dispatchOnBackProgressed(
+                                            BackEventCompat(releasePos.x, releasePos.y, 0f, BackEventCompat.EDGE_LEFT),
+                                        )
+                                        dispatcher.dispatchOnBackCancelled()
+                                        withFrameNanos { }
+                                    } finally {
+                                        if (backSettleJob === thisSettleJob) {
+                                            backSettleJob = null
+                                            backSessionActive = false
+                                            SwipeBackState.endInteractive()
+                                        }
+                                    }
+                                }
+                                backSettleJob = thisSettleJob
                             }
                         } else {
                             // Interactive horizontal tab swipe between Home (left -> Library) and Library (right -> Home).
@@ -366,7 +499,11 @@ fun InteractiveSwipeBackContainer(
                             val dirSign = if (isLeftSwipe) -1f else 1f
                             val slideDir = if (isLeftSwipe) 1 else -1
                             val action = if (isLeftSwipe) leftAction else rightAction
-                            var directedPx = (abs(totalDx) - slop * 0.4f).coerceIn(0f, widthPx)
+                            val prevTabJob = tabSettleJob
+                            tabSettleJob = null
+                            prevTabJob?.cancel()
+                            val resumePx = (tabOffset.value * dirSign).coerceAtLeast(0f) / 0.42f
+                            var directedPx = (resumePx + abs(totalDx) - slop * 0.4f).coerceIn(0f, widthPx)
                             var progress = (directedPx / widthPx).coerceIn(0f, 1f)
                             var detentArmed = progress >= SwipeBackMath.TAB_COMMIT_FRACTION
                             if (detentArmed) Haptics.threshold(true)
@@ -397,27 +534,37 @@ fun InteractiveSwipeBackContainer(
 
                             val directedVel = tracker.calculateVelocity().x * dirSign
                             val commit = SwipeBackMath.shouldCommitTab(progress, directedVel, densityState, cancelled)
-                            animating = true
-                            scope.launch {
-                                try {
-                                    if (commit && action != null) {
+                            if (commit && action != null) {
+                                committing = true
+                                scope.launch {
+                                    try {
                                         SwipeBackState.tabSlideDirection = slideDir
                                         tabOffset.snapTo(0f)
                                         action()
-                                    } else {
+                                    } finally {
+                                        committing = false
+                                    }
+                                }
+                            } else {
+                                var thisTabJob: Job? = null
+                                thisTabJob = scope.launch {
+                                    try {
                                         val spec = if (reduceState) {
                                             snap<Float>()
                                         } else {
                                             spring<Float>(
                                                 dampingRatio = Spring.DampingRatioNoBouncy,
-                                                stiffness = 520f,
+                                                stiffness = 560f,
                                             )
                                         }
                                         tabOffset.animateTo(0f, animationSpec = spec, initialVelocity = directedVel * 0.42f * dirSign)
+                                    } finally {
+                                        if (tabSettleJob === thisTabJob) {
+                                            tabSettleJob = null
+                                        }
                                     }
-                                } finally {
-                                    animating = false
                                 }
+                                tabSettleJob = thisTabJob
                             }
                         }
                     }

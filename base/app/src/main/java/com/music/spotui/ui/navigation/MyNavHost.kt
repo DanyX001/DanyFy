@@ -79,6 +79,13 @@ fun MyNavHost(
             SwipeBackState.tabSlideDirection = 0
         }
     }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        SwipeBackState.navHostAttached = true
+        onDispose {
+            SwipeBackState.navHostAttached = false
+            SwipeBackState.navSeekPrepared = false
+        }
+    }
 
     com.music.spotui.ui.components.ArtistChooserHost()
     InteractiveSwipeBackContainer(
@@ -443,6 +450,11 @@ private fun NavGraphBuilder.page(
             (IFade.slidePop || SwipeBackState.interactive) &&
                 scope.transition.currentState == EnterExitState.Visible &&
                 scope.transition.targetState == EnterExitState.PostExit
+        }
+    }
+    LaunchedEffect(SwipeBackState.interactive, scope.transition.targetState) {
+        if (SwipeBackState.interactive && scope.transition.targetState == EnterExitState.PostExit) {
+            SwipeBackState.navSeekPrepared = true
         }
     }
     val isPopIncoming: () -> Boolean = remember(scope) {
