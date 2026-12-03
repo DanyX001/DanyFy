@@ -889,4 +889,14 @@
     <string name="video_fullscreen_exit">Leave full screen</string>
     <string name="settings_automix_danyfy">New transition planner</string>
     <string name="settings_automix_danyfy_detail">Smoother blends: both songs ease into a shared tempo and back. Off: the earlier planner.</string>
+    <!-- Seasonal Holiday Events -->
+    <string name="settings_holiday_title">Holiday effects</string>
+    <string name="settings_holiday_auto">Automatic</string>
+    <string name="settings_holiday_auto_detail">Follows your phone\u2019s local clock: Winter snow &amp; Santa hat (Dec 1 \u2013 Jan 7) and Halloween witch hat (Oct 24 \u2013 Nov 1)</string>
+    <string name="settings_holiday_winter">Winter (Snow &amp; Santa hat)</string>
+    <string name="settings_holiday_winter_detail">Preview falling snow particles and the Santa hat on your avatar anytime</string>
+    <string name="settings_holiday_halloween">Halloween (Witch hat)</string>
+    <string name="settings_holiday_halloween_detail">Preview the witch hat on your avatar and Halloween atmosphere anytime</string>
+    <string name="settings_holiday_off">Off</string>
+    <string name="settings_holiday_off_detail">Disable seasonal particles and holiday avatar hats</string>
 </resources>

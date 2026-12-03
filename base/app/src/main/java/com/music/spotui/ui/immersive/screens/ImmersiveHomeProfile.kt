@@ -79,25 +79,32 @@ internal fun AvatarDisc(
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     size: Dp = 36.dp,
+    showHolidayHat: Boolean = true,
 ) {
-    Box(
-        contentAlignment = Alignment.Center,
+    com.music.spotui.ui.components.HolidayPersonalAvatar(
+        enabled = showHolidayHat,
         modifier = modifier
             .size(size)
-            .let { if (onClick != null) it.immersiveClickable(onClick = onClick) else it }
-            .clip(CircleShape)
-            .background(Immersive.Accent),
+            .let { if (onClick != null) it.immersiveClickable(onClick = onClick) else it },
     ) {
-        if (!url.isNullOrBlank()) {
-            ImmersiveCover(
-                url = url,
-                modifier = Modifier.size(size),
-                shape = CircleShape,
-                contentDescription = contentDescription,
-                border = false,
-            )
-        } else {
-            Text(text = initial, style = Immersive.BodyStrong.copy(color = Immersive.Page, fontWeight = FontWeight.Bold))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(Immersive.Accent),
+        ) {
+            if (!url.isNullOrBlank()) {
+                ImmersiveCover(
+                    url = url,
+                    modifier = Modifier.size(size),
+                    shape = CircleShape,
+                    contentDescription = contentDescription,
+                    border = false,
+                )
+            } else {
+                Text(text = initial, style = Immersive.BodyStrong.copy(color = Immersive.Page, fontWeight = FontWeight.Bold))
+            }
         }
     }
 }

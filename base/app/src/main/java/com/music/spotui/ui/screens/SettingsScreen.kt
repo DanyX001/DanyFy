@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -454,6 +455,7 @@ fun SettingsScreen(navController: NavController) {
                 onChecked = { com.music.spotui.data.preferences.AppFontPref.set(ctx, it) },
             )
             LookRow()
+            HolidayRow()
             OrientationRow()
             LanguageRow()
             }
@@ -984,6 +986,42 @@ private fun AccountProviderRows() {
         )
     }
     if (signingIn) com.music.spotui.ui.components.YtmSignInDialog(onDismiss = { signingIn = false })
+}
+
+/** Seasonal holiday effects: automatic local dates, Winter or Halloween preview, or off. */
+@Composable
+private fun HolidayRow() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val pref = com.music.spotui.data.preferences.HolidayEventPref
+    val options = listOf(
+        com.music.spotui.data.preferences.HolidayMode.AUTO to R.string.settings_holiday_auto,
+        com.music.spotui.data.preferences.HolidayMode.WINTER to R.string.settings_holiday_winter,
+        com.music.spotui.data.preferences.HolidayMode.HALLOWEEN to R.string.settings_holiday_halloween,
+        com.music.spotui.data.preferences.HolidayMode.OFF to R.string.settings_holiday_off,
+    )
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+        Text(stringResource(R.string.settings_holiday_title), color = AppText, fontSize = 16.sp)
+        Row(
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .padding(top = 10.dp)
+                .horizontalScroll(rememberScrollState()),
+        ) {
+            for ((value, label) in options) {
+                val selected = pref.mode == value
+                Text(
+                    stringResource(label),
+                    color = if (selected) Color.Black else AppText,
+                    fontSize = 14.sp,
+                    modifier = Modifier
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                        .background(if (selected) com.music.spotui.ui.theme.AppAccent else tone(0xFF2A2A2A))
+                        .clickable { pref.set(ctx, value) }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
 }
 
 /** Screen rotation: portrait (default), automatic or landscape. */

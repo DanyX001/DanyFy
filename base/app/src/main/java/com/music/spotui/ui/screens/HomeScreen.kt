@@ -235,27 +235,29 @@ private fun HomeHeaderRow(navController: NavController, facet: String, onFacet: 
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { showProfile = true }
                 .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
         ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(Color(0xFFE8622C)),
-        ) {
-            if (avatarUrl != null) {
-                GlideImage(
-                    model = avatarUrl,
-                    contentScale = ContentScale.Crop,
-                    contentDescription = stringResource(R.string.recently_played_user_profile),
-                    modifier = Modifier.size(34.dp),
-                )
-            } else {
-                Text(
-                    text = initial,
-                    color = Color.Black,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                )
+        com.music.spotui.ui.components.HolidayPersonalAvatar(Modifier.size(34.dp)) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFE8622C)),
+            ) {
+                if (avatarUrl != null) {
+                    GlideImage(
+                        model = avatarUrl,
+                        contentScale = ContentScale.Crop,
+                        contentDescription = stringResource(R.string.recently_played_user_profile),
+                        modifier = Modifier.size(34.dp),
+                    )
+                } else {
+                    Text(
+                        text = initial,
+                        color = Color.Black,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
         }
         }
@@ -511,7 +513,7 @@ private fun ProfileSheet(onOpen: (route: String) -> Unit = {}, onDismiss: () -> 
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
                 .clickable(enabled = myId != null) { myId?.let { onOpen(com.music.spotui.ui.navigation.profileRoute(it, name)) } }
                 .padding(horizontal = 20.dp, vertical = 8.dp)) {
-                com.music.spotui.ui.components.ProfileAvatar(url = avatar, name = name, size = 48.dp)
+                com.music.spotui.ui.components.ProfileAvatar(url = avatar, name = name, size = 48.dp, holidayHat = true)
                 Text(name.ifBlank { stringResource(R.string.spotify_account) }, color = AppText, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 14.dp))
                 if (com.music.spotui.data.api.SupportReminder.level != com.music.spotui.data.api.SupportReminder.Level.NONE)

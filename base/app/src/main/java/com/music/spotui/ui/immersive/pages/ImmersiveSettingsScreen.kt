@@ -90,7 +90,7 @@ import com.music.spotui.ui.screens.shareDiagnosticReport
 import kotlinx.coroutines.launch
 
 /** Where the Immersive Settings are: the list of categories, one category, or a choice inside it. */
-internal enum class SettingsPage { Root, Playback, Sources, Lyrics, StreamingWifi, StreamingCell, Crossfade, Downloads, DownloadQuality, Storage, Data, Display, Look, Rotation, Language, LyricsLanguage, App, Accounts, Library }
+internal enum class SettingsPage { Root, Playback, Sources, Lyrics, StreamingWifi, StreamingCell, Crossfade, Downloads, DownloadQuality, Storage, Data, Display, Look, Rotation, Holiday, Language, LyricsLanguage, App, Accounts, Library }
 
 internal fun SettingsPage.depth(): Int = when (this) {
     SettingsPage.Root -> 0
@@ -100,6 +100,7 @@ internal fun SettingsPage.depth(): Int = when (this) {
     SettingsPage.DownloadQuality,
     SettingsPage.Look,
     SettingsPage.Rotation,
+    SettingsPage.Holiday,
     SettingsPage.Language,
     SettingsPage.LyricsLanguage -> 2
     else -> 1
@@ -538,6 +539,7 @@ private fun SettingsPageContent(
         SettingsPage.Display -> DisplayPage(open, back)
         SettingsPage.Look -> LookPage(back)
         SettingsPage.Rotation -> RotationPage(back)
+        SettingsPage.Holiday -> HolidayPage(back)
         SettingsPage.Language -> LanguagePage(back)
         SettingsPage.LyricsLanguage -> LyricsLanguagePage(back)
         SettingsPage.App -> AppPage(navController, back)
@@ -1280,6 +1282,7 @@ private fun DisplayPage(open: (SettingsPage) -> Unit, back: () -> Unit) {
     val energy by com.danyfy.power.EnergySettings.state.collectAsStateWithLifecycle()
     val look = com.music.spotui.data.preferences.LookPref.look
     val rotation = com.music.spotui.data.preferences.OrientationPref.mode
+    val holidayMode = com.music.spotui.data.preferences.HolidayEventPref.mode
     val language = remember { com.music.spotui.data.AppLanguage.current(ctx) }
     val auto = stringResource(R.string.language_auto)
     ImmersivePage(title = stringResource(R.string.settings_section_display), onBack = back) {
@@ -1380,6 +1383,12 @@ private fun DisplayPage(open: (SettingsPage) -> Unit, back: () -> Unit) {
         immersiveGroup("layout") {
             row {
                 ImmersiveGroupRow(
+                    stringResource(R.string.settings_holiday_title),
+                    value = stringResource(holidayLabel(holidayMode)), chevron = true, onClick = { open(SettingsPage.Holiday) },
+                )
+            }
+            row {
+                ImmersiveGroupRow(
                     stringResource(R.string.settings_rotation_title),
                     value = stringResource(rotationLabel(rotation)), chevron = true, onClick = { open(SettingsPage.Rotation) },
                 )
@@ -1393,6 +1402,13 @@ private fun DisplayPage(open: (SettingsPage) -> Unit, back: () -> Unit) {
             }
         }
     }
+}
+
+private fun holidayLabel(mode: com.music.spotui.data.preferences.HolidayMode): Int = when (mode) {
+    com.music.spotui.data.preferences.HolidayMode.AUTO -> R.string.settings_holiday_auto
+    com.music.spotui.data.preferences.HolidayMode.WINTER -> R.string.settings_holiday_winter
+    com.music.spotui.data.preferences.HolidayMode.HALLOWEEN -> R.string.settings_holiday_halloween
+    com.music.spotui.data.preferences.HolidayMode.OFF -> R.string.settings_holiday_off
 }
 
 private fun rotationLabel(mode: String): Int = when (mode) {
@@ -1462,6 +1478,32 @@ private fun RotationPage(back: () -> Unit) {
                 pref.LANDSCAPE to R.string.settings_rotation_landscape,
             )) {
                 row { ImmersiveChoiceRow(stringResource(label), selected = pref.mode == value, onClick = { pref.set(ctx, value) }) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HolidayPage(back: () -> Unit) {
+    val ctx = LocalContext.current
+    val pref = com.music.spotui.data.preferences.HolidayEventPref
+    val choices = listOf(
+        Triple(com.music.spotui.data.preferences.HolidayMode.AUTO, R.string.settings_holiday_auto, R.string.settings_holiday_auto_detail),
+        Triple(com.music.spotui.data.preferences.HolidayMode.WINTER, R.string.settings_holiday_winter, R.string.settings_holiday_winter_detail),
+        Triple(com.music.spotui.data.preferences.HolidayMode.HALLOWEEN, R.string.settings_holiday_halloween, R.string.settings_holiday_halloween_detail),
+        Triple(com.music.spotui.data.preferences.HolidayMode.OFF, R.string.settings_holiday_off, R.string.settings_holiday_off_detail),
+    )
+    ImmersivePage(title = stringResource(R.string.settings_holiday_title), onBack = back) {
+        immersiveGroup("choices") {
+            for ((mode, label, detail) in choices) {
+                row {
+                    ImmersiveChoiceRow(
+                        stringResource(label),
+                        selected = pref.mode == mode,
+                        detail = stringResource(detail),
+                        onClick = { pref.set(ctx, mode) },
+                    )
+                }
             }
         }
     }

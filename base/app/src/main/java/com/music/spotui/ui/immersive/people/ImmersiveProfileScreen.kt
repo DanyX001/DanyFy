@@ -114,12 +114,14 @@ fun ImmersiveProfileScreen(navController: NavController, userId: String, userNam
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.fillMaxWidth().padding(top = immersiveTopContentPadding() + 8.dp, bottom = 12.dp),
                         ) {
-                            ImmersiveCover(
-                                url = avatarUrl,
-                                modifier = Modifier.size(AvatarSize),
-                                shape = CircleShape,
-                                placeholderIcon = Icons.Rounded.Person,
-                            )
+                            com.music.spotui.ui.components.HolidayPersonalAvatar(enabled = me, modifier = Modifier.size(AvatarSize)) {
+                                ImmersiveCover(
+                                    url = avatarUrl,
+                                    modifier = Modifier.size(AvatarSize),
+                                    shape = CircleShape,
+                                    placeholderIcon = Icons.Rounded.Person,
+                                )
+                            }
                             Spacer(Modifier.height(18.dp))
                             Text(
                                 text = displayName,

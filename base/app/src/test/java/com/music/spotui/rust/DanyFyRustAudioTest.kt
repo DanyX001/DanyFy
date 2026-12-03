@@ -232,4 +232,34 @@ class DanyFyRustAudioTest {
         assertTrue("spring should settle cleanly within 90 frames: pos=$pos vel=$vel", settled)
         assertEquals(0.0, pos, 0.001)
     }
+
+    @Test
+    fun nativeSeasonalEngineStepsWinterSnowAndHalloweenCleanly() {
+        val capacity = 48
+        val handle = DanyFyRustAudio.nativeSeasonalCreate(capacity, 20261201L)
+        assertTrue(handle != 0L)
+        val out = FloatArray(capacity * 5)
+        try {
+            val nWinter = DanyFyRustAudio.nativeSeasonalStep(handle, capacity, 0, 1080f, 2400f, 3f, 0.016f, 1.5f, out)
+            assertEquals(capacity, nWinter)
+            for (i in 0 until nWinter) {
+                val x = out[i * 5]
+                val y = out[i * 5 + 1]
+                val r = out[i * 5 + 2]
+                val a = out[i * 5 + 3]
+                val k = out[i * 5 + 4].toInt()
+                assertTrue(x.isFinite() && y.isFinite())
+                assertTrue(r > 0f)
+                assertTrue(a in 0f..1f)
+                assertTrue(k == 0 || k == 1)
+            }
+
+            val nHalloween = DanyFyRustAudio.nativeSeasonalStep(handle, 32, 1, 1080f, 2400f, 3f, 0.016f, 2.5f, out)
+            assertEquals(32, nHalloween)
+            val kinds = (0 until nHalloween).map { out[it * 5 + 4].toInt() }.toSet()
+            assertTrue("expected Halloween amber/violet/bat kinds in $kinds", kinds.any { it in 2..4 })
+        } finally {
+            DanyFyRustAudio.nativeSeasonalDestroy(handle)
+        }
+    }
 }

@@ -139,6 +139,7 @@ class MainActivity : AppCompatActivity() {
                         requestedOrientation = orientationFor(config)
                     }
                     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                        val activeHoliday = com.music.spotui.ui.components.rememberActiveHoliday()
                         // The music account first, Spotify's sign-in only when Spotify is the one chosen.
                         val entry = com.music.spotui.ui.screens.Onboarding.entry(
                             signedIn, accountChosen, com.music.spotui.data.preferences.AccountProviderPref.id,
@@ -209,6 +210,12 @@ class MainActivity : AppCompatActivity() {
                         com.music.spotui.extensions.ExtensionConfirmHost()
                         // An extension's sign-in page, in a web view of its own.
                         com.music.spotui.extensions.ExtensionAuthHost()
+                        // Seasonal holiday overlay (Winter snowfall Dec 1–Jan 7; Halloween Oct 24–Nov 1),
+                        // paused automatically in PiP, background, fullscreen videos, and Reduce Motion.
+                        com.music.spotui.ui.components.SeasonalParticleOverlay(
+                            holiday = activeHoliday,
+                            suppressed = inPip || com.music.spotui.video.MusicVideoController.fullscreen.value,
+                        )
                         // Beta and dev builds only: hold the faint dot to copy the recent logs.
                         if (com.music.spotui.data.api.UpdateChecker.isBeta || com.danyfy.engine.BuildConfig.DEBUG)
                             com.music.spotui.ui.components.BetaLogButton(

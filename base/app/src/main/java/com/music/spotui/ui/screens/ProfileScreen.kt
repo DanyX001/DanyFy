@@ -147,7 +147,7 @@ fun ProfileScreen(navController: NavController, userId: String, userName: String
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                 com.music.spotui.ui.components.ProfileAvatar(
                     url = spotifyImageUrl(p?.images?.best(300)?.url),
-                    name = p?.name ?: userName, size = 150.dp,
+                    name = p?.name ?: userName, size = 150.dp, holidayHat = me,
                 )
                 Spacer(Modifier.height(14.dp))
                 com.music.spotui.ui.components.FitText(p?.name ?: userName, fontSize = 28.sp, minSize = 18.sp,

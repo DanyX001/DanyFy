@@ -1,9 +1,9 @@
 {
-  "version": "1.0.260",
-  "versionCode": 260,
+  "version": "1.0.261",
+  "versionCode": 261,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.260-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.260-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.260-Universal.apk",
-  "notes": "- Fixed Crossfade Pausing Next Song: Songs no longer pause when crossfading to the next track at song end\n- Faster Song Starts & Skips: Sped up song loading, skipping, and first-tap playback on mobile data by running loading steps together and removing unnecessary wait delays\n- Smooth Settings Transitions: Fixed Settings sub-pages like Playback popping open late without a slide animation"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.261-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.261-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.261-Universal.apk",
+  "notes": "- Winter Holiday Snowfall: Added smooth snow falling across the app powered by our Rust particle engine, turning on automatically at Dec 1 00:00 through Jan 7 23:59 in your local time\n- Holiday Avatar Hats: Your profile picture now wears a cozy Santa hat in Winter (Dec 1 – Jan 7) and a Witch hat with spooky glow particles for Halloween (Oct 24 – Nov 1)\n- Easy Preview & Toggle: Added Holiday effects in Settings -> Display (Automatic, Winter, Halloween, or Off) so you can test or toggle holidays anytime"
 }

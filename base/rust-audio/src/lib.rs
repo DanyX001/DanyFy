@@ -3432,6 +3432,210 @@ pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeStepSp
     if active { JNI_TRUE } else { JNI_FALSE }
 }
 
+const SEASONAL_STYLE_SNOW: i32 = 0;
+const SEASONAL_STYLE_HALLOWEEN: i32 = 1;
+const SEASONAL_STRIDE: usize = 5;
+
+#[derive(Clone, Copy)]
+struct SeasonalParticle {
+    x_norm: f32,
+    y_norm: f32,
+    depth: f32,
+    speed_mult: f32,
+    sway_freq: f32,
+    sway_phase: f32,
+    sway_amp_dp: f32,
+    alpha_base: f32,
+    size_dp: f32,
+    rand_u: f32,
+}
+
+pub struct RustSeasonalEngine {
+    particles: Vec<SeasonalParticle>,
+    scratch: Vec<f32>,
+}
+
+impl RustSeasonalEngine {
+    pub fn new(capacity: usize, seed: u64) -> Self {
+        let cap = capacity.clamp(1, 128);
+        let mut s = if seed == 0 { 0x9E37_79B9_7F4A_7C15 } else { seed };
+        let mut next_u01 = || -> f32 {
+            s = s.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = s;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^= z >> 31;
+            ((z >> 40) as u32) as f32 / ((1u32 << 24) as f32)
+        };
+        let mut particles = Vec::with_capacity(cap);
+        for i in 0..cap {
+            let tier = match i % 5 {
+                0 | 1 => 0.24 + next_u01() * 0.24,
+                2 | 3 => 0.48 + next_u01() * 0.27,
+                _ => 0.75 + next_u01() * 0.25,
+            };
+            let u = next_u01();
+            particles.push(SeasonalParticle {
+                x_norm: next_u01(),
+                y_norm: next_u01(),
+                depth: tier,
+                speed_mult: 0.82 + next_u01() * 0.36,
+                sway_freq: 0.55 + next_u01() * 1.15,
+                sway_phase: next_u01() * std::f32::consts::TAU,
+                sway_amp_dp: 5.0 + next_u01() * 13.0,
+                alpha_base: 0.16 + tier * 0.30,
+                size_dp: 1.2 + tier * 2.7 + if u > 0.84 { 1.4 } else { 0.0 },
+                rand_u: u,
+            });
+        }
+        Self {
+            particles,
+            scratch: vec![0.0; cap * SEASONAL_STRIDE],
+        }
+    }
+
+    pub fn step(
+        &mut self,
+        active_count: usize,
+        style: i32,
+        width_px: f32,
+        height_px: f32,
+        density: f32,
+        dt_sec: f32,
+        time_sec: f32,
+    ) -> usize {
+        if width_px <= 1.0 || height_px <= 1.0 {
+            return 0;
+        }
+        let d = density.clamp(0.75, 6.0);
+        let w_dp = (width_px / d).max(160.0);
+        let h_dp = (height_px / d).max(200.0);
+        let dt = dt_sec.clamp(0.0, 0.032);
+        let count = active_count.min(self.particles.len());
+        let wind_dp = (time_sec * 0.28).sin() * 13.0 + (time_sec * 0.71 + 1.1).sin() * 5.5;
+
+        for (i, p) in self.particles[..count].iter_mut().enumerate() {
+            let (kind, x_dp, y_dp, alpha) = if style == SEASONAL_STYLE_HALLOWEEN {
+                let is_bat = p.depth >= 0.72 && p.rand_u > 0.76;
+                if is_bat {
+                    p.x_norm += ((22.0 + p.depth * 24.0) * p.speed_mult * dt) / w_dp;
+                    if p.x_norm > 1.06 {
+                        p.x_norm -= 1.12;
+                    }
+                    let y_swirl_dp = ((time_sec * 1.9 + p.sway_phase).sin() * 14.0) * p.depth;
+                    let base_y_norm = p.y_norm.clamp(0.06, 0.78);
+                    let fade_x = if p.x_norm < 0.08 {
+                        ((p.x_norm + 0.05) / 0.13).clamp(0.0, 1.0)
+                    } else if p.x_norm > 0.92 {
+                        ((1.05 - p.x_norm) / 0.13).clamp(0.0, 1.0)
+                    } else {
+                        1.0
+                    };
+                    (4.0, p.x_norm * width_px, base_y_norm * height_px + y_swirl_dp * d, 0.42 * fade_x)
+                } else {
+                    let dy_norm = ((12.0 + p.depth * 26.0) * p.speed_mult * dt) / h_dp;
+                    p.y_norm -= dy_norm;
+                    if p.y_norm < -0.04 {
+                        p.y_norm += 1.08;
+                    }
+                    let sway_x_dp = (time_sec * p.sway_freq + p.sway_phase).sin() * p.sway_amp_dp * p.depth
+                        + wind_dp * 0.35 * p.depth;
+                    let x_wrapped = ((p.x_norm + sway_x_dp / w_dp + 0.04).rem_euclid(1.08)) - 0.04;
+                    let twinkle = 0.72 + 0.28 * (time_sec * 2.1 + p.sway_phase).sin();
+                    let top_fade = ((p.y_norm + 0.04) / 0.12).clamp(0.0, 1.0);
+                    let bot_fade = ((1.04 - p.y_norm) / 0.10).clamp(0.0, 1.0);
+                    let k = if p.rand_u > 0.56 { 3.0 } else { 2.0 };
+                    (k, x_wrapped * width_px, p.y_norm * height_px, p.alpha_base * 0.85 * twinkle * top_fade * bot_fade)
+                }
+            } else {
+                let fall_dp = (24.0 + p.depth * 54.0) * p.speed_mult * dt;
+                p.y_norm += fall_dp / h_dp;
+                if p.y_norm > 1.04 {
+                    p.y_norm -= 1.08;
+                }
+                p.x_norm += (wind_dp * 0.45 * p.depth * dt) / w_dp;
+                if p.x_norm > 1.04 {
+                    p.x_norm -= 1.08;
+                } else if p.x_norm < -0.04 {
+                    p.x_norm += 1.08;
+                }
+                let sway_x_dp = (time_sec * p.sway_freq + p.sway_phase).sin() * p.sway_amp_dp * p.depth;
+                let x_px = (p.x_norm * w_dp + sway_x_dp) * d;
+                let y_px = p.y_norm * height_px;
+                let top_fade = ((p.y_norm + 0.04) / 0.09).clamp(0.0, 1.0);
+                let bot_fade = ((1.04 - p.y_norm) / 0.12).clamp(0.0, 1.0);
+                let shimmer = 0.88 + 0.12 * (time_sec * 1.4 + p.sway_phase).sin();
+                let kind = if p.depth >= 0.74 && p.rand_u > 0.70 { 1.0 } else { 0.0 };
+                (kind, x_px, y_px, p.alpha_base * shimmer * top_fade * bot_fade)
+            };
+
+            let r_dp = if kind >= 3.5 {
+                6.0 + p.depth * 3.5
+            } else if kind >= 0.5 && kind < 1.5 {
+                p.size_dp * 1.15
+            } else {
+                p.size_dp
+            };
+            let off = i * SEASONAL_STRIDE;
+            self.scratch[off] = x_dp;
+            self.scratch[off + 1] = y_dp;
+            self.scratch[off + 2] = r_dp * d;
+            self.scratch[off + 3] = alpha.clamp(0.0, 1.0);
+            self.scratch[off + 4] = kind;
+        }
+        count
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeSeasonalCreate(
+    _env: JNIEnv,
+    _class: jclass,
+    capacity: jint,
+    seed: jlong,
+) -> jlong {
+    let eng = Box::new(RustSeasonalEngine::new(capacity.max(1) as usize, seed as u64));
+    Box::into_raw(eng) as jlong
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeSeasonalDestroy(
+    _env: JNIEnv,
+    _class: jclass,
+    handle: jlong,
+) {
+    if handle != 0 {
+        drop(Box::from_raw(handle as *mut RustSeasonalEngine));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_music_spotui_rust_DanyFyRustAudio_nativeSeasonalStep(
+    env: JNIEnv,
+    _class: jclass,
+    handle: jlong,
+    active_count: jint,
+    style: jint,
+    width_px: jfloat,
+    height_px: jfloat,
+    density: jfloat,
+    dt_sec: jfloat,
+    time_sec: jfloat,
+    out_arr: jfloatArray,
+) -> jint {
+    if handle == 0 || out_arr.is_null() {
+        return 0;
+    }
+    let eng = &mut *(handle as *mut RustSeasonalEngine);
+    let max_out = (jni_get_array_length(env, out_arr).max(0) as usize) / SEASONAL_STRIDE;
+    let count = (active_count.max(0) as usize).min(max_out);
+    let n = eng.step(count, style, width_px, height_px, density, dt_sec, time_sec);
+    if n > 0 {
+        jni_set_float_array_region(env, out_arr, 0, (n * SEASONAL_STRIDE) as jsize, eng.scratch.as_ptr());
+    }
+    n as jint
+}
+
 #[cfg(test)]
 mod visual_and_dsp_tests {
     use super::*;
@@ -3538,5 +3742,38 @@ mod visual_and_dsp_tests {
         let (p, _v, active) = step_clamped_spring(1.0, 0.0, 0.0, 0.300, 560.0, 44.0, 0.002, 0.01);
         assert!(active);
         assert!(p > 0.80, "clamped spring must still visibly slide after a 300ms stall: p={p}");
+    }
+
+    #[test]
+    fn seasonal_engine_steps_snow_and_halloween_with_dt_clamp() {
+        let mut eng = RustSeasonalEngine::new(48, 42);
+        let n_snow = eng.step(48, SEASONAL_STYLE_SNOW, 1080.0, 2400.0, 3.0, 0.500, 1.0);
+        assert_eq!(n_snow, 48);
+        for chunk in eng.scratch[..n_snow * SEASONAL_STRIDE].chunks_exact(SEASONAL_STRIDE) {
+            assert!(chunk[0].is_finite() && chunk[1].is_finite());
+            assert!(chunk[2] > 0.0, "radiusPx must be positive: {}", chunk[2]);
+            assert!((0.0..=1.0).contains(&chunk[3]), "alpha out of range: {}", chunk[3]);
+        }
+
+        // Advance many ticks and ensure particles stay cleanly wrapped in viewport bands
+        let mut t = 1.0f32;
+        for _ in 0..300 {
+            t += 0.016;
+            let n = eng.step(48, SEASONAL_STYLE_SNOW, 1080.0, 2400.0, 3.0, 0.016, t);
+            assert_eq!(n, 48);
+            for chunk in eng.scratch[..n * SEASONAL_STRIDE].chunks_exact(SEASONAL_STRIDE) {
+                assert!(chunk[1] >= -140.0 && chunk[1] <= 2540.0, "y wrapped out of range: {}", chunk[1]);
+            }
+        }
+
+        // Halloween style exercises upward embers + drifting bat kinds cleanly
+        let n_hw = eng.step(36, SEASONAL_STYLE_HALLOWEEN, 1080.0, 2400.0, 3.0, 0.016, t);
+        assert_eq!(n_hw, 36);
+        let kinds: Vec<i32> = eng.scratch[..n_hw * SEASONAL_STRIDE]
+            .chunks_exact(SEASONAL_STRIDE)
+            .map(|c| c[4] as i32)
+            .collect();
+        assert!(kinds.iter().any(|&k| k == 2 || k == 3));
+        assert!(kinds.iter().any(|&k| k == 4));
     }
 }

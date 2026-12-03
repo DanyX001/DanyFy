@@ -196,19 +196,22 @@ fun LibraryScreen(navController: NavController) {
                     .size(22.dp)
                     ,
             )
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(tone(0xFF3A3A3A))
-                    .clickable { showAccount = true },
-                contentAlignment = Alignment.Center
+            com.music.spotui.ui.components.HolidayPersonalAvatar(
+                Modifier.size(34.dp).clickable { showAccount = true },
             ) {
-                val avatar = (account as? Response.Success)?.data?.imageUrl.orEmpty()
-                if (avatar.isNotBlank()) {
-                    AccountAvatar(avatar, 34.dp)
-                } else {
-                    Icon(Icons.Default.Person, contentDescription = stringResource(R.string.account_title), tint = AppText, modifier = Modifier.size(20.dp))
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(tone(0xFF3A3A3A)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val avatar = (account as? Response.Success)?.data?.imageUrl.orEmpty()
+                    if (avatar.isNotBlank()) {
+                        AccountAvatar(avatar, 34.dp)
+                    } else {
+                        Icon(Icons.Default.Person, contentDescription = stringResource(R.string.account_title), tint = AppText, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
         }
@@ -914,12 +917,14 @@ private fun AccountSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 16.dp)
             ) {
-                Box(
-                    modifier = Modifier.size(56.dp).clip(CircleShape).background(tone(0xFF3A3A3A)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (account.imageUrl.isNotBlank()) AccountAvatar(account.imageUrl, 56.dp)
-                    else Icon(Icons.Default.Person, contentDescription = null, tint = AppText, modifier = Modifier.size(30.dp))
+                com.music.spotui.ui.components.HolidayPersonalAvatar(Modifier.size(56.dp)) {
+                    Box(
+                        modifier = Modifier.size(56.dp).clip(CircleShape).background(tone(0xFF3A3A3A)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (account.imageUrl.isNotBlank()) AccountAvatar(account.imageUrl, 56.dp)
+                        else Icon(Icons.Default.Person, contentDescription = null, tint = AppText, modifier = Modifier.size(30.dp))
+                    }
                 }
                 Spacer(modifier = Modifier.width(14.dp))
                 Column {

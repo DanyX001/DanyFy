@@ -34,19 +34,21 @@ private val AVATAR_COLORS = listOf(
  */
 @OptIn(ExperimentalGlideComposeApi::class)
 @Composable
-fun ProfileAvatar(url: String?, name: String?, size: Dp, modifier: Modifier = Modifier) {
-    if (!url.isNullOrBlank()) {
-        GlideImage(
-            model = url, contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = modifier.size(size).clip(CircleShape),
-        )
-        return
-    }
-    val label = name?.trim().orEmpty()
-    val letter = label.firstOrNull()?.uppercaseChar()
-    val color = Color(AVATAR_COLORS[(label.hashCode() and Int.MAX_VALUE) % AVATAR_COLORS.size])
-    Box(modifier.size(size).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
-        if (letter != null) Text(letter.toString(), color = AppText, fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.Bold)
-        else Icon(Icons.Filled.Person, contentDescription = null, tint = AppText, modifier = Modifier.size(size * 0.55f))
+fun ProfileAvatar(url: String?, name: String?, size: Dp, modifier: Modifier = Modifier, holidayHat: Boolean = false) {
+    HolidayPersonalAvatar(enabled = holidayHat, modifier = modifier.size(size)) {
+        if (!url.isNullOrBlank()) {
+            GlideImage(
+                model = url, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.size(size).clip(CircleShape),
+            )
+            return@HolidayPersonalAvatar
+        }
+        val label = name?.trim().orEmpty()
+        val letter = label.firstOrNull()?.uppercaseChar()
+        val color = Color(AVATAR_COLORS[(label.hashCode() and Int.MAX_VALUE) % AVATAR_COLORS.size])
+        Box(Modifier.size(size).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+            if (letter != null) Text(letter.toString(), color = AppText, fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.Bold)
+            else Icon(Icons.Filled.Person, contentDescription = null, tint = AppText, modifier = Modifier.size(size * 0.55f))
+        }
     }
 }

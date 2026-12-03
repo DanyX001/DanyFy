@@ -149,4 +149,18 @@ object DanyFyRustAudio {
         velEps: Double,
         out: FloatArray,
     ): Boolean
+
+    @JvmStatic external fun nativeSeasonalCreate(capacity: Int, seed: Long): Long
+    @JvmStatic external fun nativeSeasonalDestroy(handle: Long)
+    @JvmStatic external fun nativeSeasonalStep(
+        handle: Long,
+        activeCount: Int,
+        style: Int,
+        widthPx: Float,
+        heightPx: Float,
+        density: Float,
+        dtSec: Float,
+        timeSec: Float,
+        out: FloatArray,
+    ): Int
 }
