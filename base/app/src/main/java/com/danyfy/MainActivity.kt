@@ -249,6 +249,11 @@ class MainActivity : AppCompatActivity() {
         if (!signedIn && DanyFyRuntime.loginRequired.value && !withoutSpotify()) {
             showingLogin = true
             DanyFyRuntime.host.attach(root, visible = true)
+            if (savedInstanceState == null && DanyFyRuntime.host.isInExternalAuth()) {
+                // Reopening after leaving inside Google/external OAuth resets cleanly to Spotify login
+                // so the user is never trapped outside email sign-in.
+                DanyFyRuntime.host.retryLogin()
+            }
         }
         showLook = debuggable && intent.getBooleanExtra("showLook", false)
         // Debug builds: `am start ... --ez resetLookOffer true` shows the new-look popup again.
@@ -259,22 +264,15 @@ class MainActivity : AppCompatActivity() {
         watchLoginReturn()
         watchLogout()
         watchSwitch()
-        // On the sign-in page of an added account (or of one whose session was gone), back goes to
-        // the account used before instead of leaving the app on a page with no account.
-        // Enabled only then, so back keeps its system behaviour (and its predictive animation) elsewhere.
-        val backToAccount = object : androidx.activity.OnBackPressedCallback(false) {
-            override fun handleOnBackPressed() {
-                if (!com.music.spotui.di.SessionActions.backToPreviousAccount(this@MainActivity)) return
-                DanyFyRuntime.host.accounts.list.value.current?.name?.let {
-                    android.widget.Toast.makeText(this@MainActivity, getString(R.string.accounts_back_to, it), android.widget.Toast.LENGTH_SHORT).show()
-                }
-            }
+        // While the Spotify/OAuth sign-in WebView is visible, Back steps back from Google/external
+        // OAuth to Spotify's email login page (never closing the app), navigates within Spotify's form,
+        // or returns cleanly to the previous account / account choice screen.
+        val loginBack = object : androidx.activity.OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() = handleLoginBack()
         }
-        onBackPressedDispatcher.addCallback(this, backToAccount)
+        onBackPressedDispatcher.addCallback(this, loginBack)
         lifecycleScope.launch {
-            combine(androidx.compose.runtime.snapshotFlow { showingLogin && !connecting }, DanyFyRuntime.host.accounts.list) { login, list ->
-                login && DanyFyRuntime.host.multiProfile && list.others.isNotEmpty()
-            }.collect { backToAccount.isEnabled = it }
+            androidx.compose.runtime.snapshotFlow { showingLogin }.collect { loginBack.isEnabled = it }
         }
         // Only on a fresh start: on recreation (theme, locale, process restore)
         // the same intent would play its link again. New links arrive in onNewIntent.
@@ -470,6 +468,30 @@ class MainActivity : AppCompatActivity() {
         showingLogin = false
         loginProblem = false
         DanyFyRuntime.host.attach(root, visible = false)
+    }
+
+    private fun handleLoginBack() {
+        if (connecting || loginProblem) {
+            loginWait?.cancel()
+            connecting = false
+            loginProblem = false
+            DanyFyRuntime.host.veil(false)
+            DanyFyRuntime.host.retryLogin()
+            return
+        }
+        DanyFyRuntime.host.navigateLoginBack { action ->
+            if (action != com.danyfy.host.android.LoginLoad.BackAction.EXIT_LOGIN) return@navigateLoginBack
+            val multi = DanyFyRuntime.host.multiProfile && DanyFyRuntime.host.accounts.list.value.others.isNotEmpty()
+            if (multi && com.music.spotui.di.SessionActions.backToPreviousAccount(this@MainActivity)) {
+                DanyFyRuntime.host.accounts.list.value.current?.name?.let {
+                    android.widget.Toast.makeText(this@MainActivity, getString(R.string.accounts_back_to, it), android.widget.Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                hideLogin()
+                DanyFyRuntime.host.resetLoginIfExternal()
+                if (!tv) choosingAccount = true
+            }
+        }
     }
 
     /**

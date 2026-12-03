@@ -18,6 +18,16 @@ enum class LoginLoad {
     /** It did not load, or stayed blank: the error shows. */
     FAILED;
 
+    /** Result of handling system Back while the sign-in WebView is visible. */
+    enum class BackAction {
+        /** Go back one step within Spotify's own sign-in pages (e.g. code/password -> email). */
+        BACK_IN_WEBVIEW,
+        /** Clear any third-party OAuth state/cookies and return to Spotify's clean sign-in page. */
+        RESET_TO_LOGIN,
+        /** Already on Spotify's root sign-in page: close login and return to the app's previous screen. */
+        EXIT_LOGIN,
+    }
+
     /** What to do after a probe found the page still without content. */
     enum class Blank { WAIT, RELOAD, FAIL }
 
@@ -70,6 +80,55 @@ enum class LoginLoad {
             return isGoogleAuthHost(host)
         }
 
+        /** True for third-party OAuth sign-in providers (Google, Facebook, Apple) opened from Spotify's login page. */
+        fun isExternalAuthUrl(url: String?): Boolean {
+            val host = hostOf(url) ?: return false
+            return isGoogleAuthHost(host) || host == "facebook.com" || host.endsWith(".facebook.com") || host == "appleid.apple.com"
+        }
+
+        /** True when [url] is Spotify's own `/login` root page rather than an OAuth/authorize/challenge step. */
+        fun isPlainSpotifyLoginUrl(url: String?): Boolean {
+            if (!isSpotifyAccounts(url)) return false
+            val path = runCatching { java.net.URI(url!!).path }.getOrNull().orEmpty().trimEnd('/')
+            val lower = url.orEmpty().lowercase()
+            return path.endsWith("/login") && listOf("code=", "state=", "redirect", "callback", "token").none { it in lower }
+        }
+
+        private fun isOAuthHandoffUrl(url: String?): Boolean {
+            if (!isSpotifyAccounts(url)) return false
+            val path = runCatching { java.net.URI(url!!).path }.getOrNull().orEmpty().lowercase()
+            return "/authorize" in path || "/oauth" in path || "/sso" in path || "/federated" in path
+        }
+
+        /**
+         * Decides how Back should behave while signing in: exits stuck Google/Facebook/Apple OAuth back
+         * to Spotify's clean login page, steps back within Spotify's own form, or leaves login without
+         * unexpectedly terminating the app.
+         */
+        fun backAction(
+            currentUrl: String?,
+            historyUrls: List<String>,
+            currentIndex: Int,
+            wasOnExternalAuth: Boolean,
+        ): BackAction {
+            if (wasOnExternalAuth || isExternalAuthUrl(currentUrl) || isOAuthHandoffUrl(currentUrl)) {
+                return BackAction.RESET_TO_LOGIN
+            }
+            val hadExternalInHistory = (0 until currentIndex.coerceAtLeast(0)).any { idx ->
+                val item = historyUrls.getOrNull(idx)
+                isExternalAuthUrl(item) || isOAuthHandoffUrl(item)
+            }
+            if (hadExternalInHistory) return BackAction.RESET_TO_LOGIN
+            val prev = historyUrls.getOrNull(currentIndex - 1)
+            if (prev != null && isSpotifyAccounts(prev)) {
+                return BackAction.BACK_IN_WEBVIEW
+            }
+            if (currentUrl != null && !isPlainSpotifyLoginUrl(currentUrl) && isLoginUrl(currentUrl)) {
+                return BackAction.RESET_TO_LOGIN
+            }
+            return BackAction.EXIT_LOGIN
+        }
+
         /**
          * False for post-redirect Google `/v3/signin/` or `ifkv=` URLs that are bound to the current
          * WebView tab's `GAPS` cookie and fail with "Something went wrong [Restart]" if opened in another browser.
@@ -101,7 +160,7 @@ enum class LoginLoad {
             val host = uri.host?.lowercase() ?: return false
             if (host == "accounts.spotify.com" || host == "challenge.spotify.com") return true
             if (uri.path?.contains("/login") == true) return true
-            return isGoogleAuthHost(host) || host == "facebook.com" || host.endsWith(".facebook.com") || host == "appleid.apple.com"
+            return isExternalAuthUrl(url)
         }
 
         /** HTTPS navigations permitted inside the Spotify player / sign-in WebView. */

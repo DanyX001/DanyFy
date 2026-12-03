@@ -228,7 +228,17 @@ class WebPlayerHost(private val context: Context) : BridgeHost {
      */
     @Volatile private var inLoginUaMode = false
     @Volatile private var wasOnGoogleAuth = false
+    @Volatile private var clearHistoryOnFinish = false
     @Volatile private var lastOAuthEntryUrl: String? = null
+
+    private fun setExternalAuthPending(pending: Boolean) {
+        if (roots.getBoolean(EXTERNAL_AUTH_PENDING_KEY, false) == pending) return
+        roots.edit().putBoolean(EXTERNAL_AUTH_PENDING_KEY, pending).commit()
+    }
+
+    /** True when the login flow entered Google/Facebook/Apple OAuth (in-memory or persisted across restarts). */
+    fun isInExternalAuth(): Boolean =
+        wasOnGoogleAuth || LoginLoad.isExternalAuthUrl(_url.value) || roots.getBoolean(EXTERNAL_AUTH_PENDING_KEY, false)
 
     private fun setLoginUaMode(targetView: WebView, mobile: Boolean) {
         inLoginUaMode = mobile
@@ -372,25 +382,24 @@ class WebPlayerHost(private val context: Context) : BridgeHost {
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 Logbook.log("page start ${Logbook.noQuery(url).take(120)}")
                 mainFrameFailed = false
-                if (LoginLoad.isGoogleAuthUrl(url)) {
+                if (LoginLoad.isExternalAuthUrl(url)) {
                     if (!inLoginUaMode) setLoginUaMode(view, mobile = true)
                     wasOnGoogleAuth = true
-                    if (LoginLoad.isShareableEntryUrl(url)) lastOAuthEntryUrl = url
+                    setExternalAuthPending(true)
+                    if (LoginLoad.isGoogleAuthUrl(url) && LoginLoad.isShareableEntryUrl(url)) lastOAuthEntryUrl = url
                 } else if (LoginLoad.isSpotifyAccounts(url)) {
                     if (!inLoginUaMode) setLoginUaMode(view, mobile = true)
-                    val path = android.net.Uri.parse(url).path.orEmpty().trimEnd('/')
-                    val lower = url.lowercase()
-                    val plainLogin = path.endsWith("/login") &&
-                        listOf("code=", "state=", "redirect", "callback", "token").none { it in lower }
-                    if (wasOnGoogleAuth && plainLogin) {
+                    if (wasOnGoogleAuth && LoginLoad.isPlainSpotifyLoginUrl(url)) {
                         wasOnGoogleAuth = false
+                        setExternalAuthPending(false)
                         lastOAuthEntryUrl = null
-                        Logbook.log("sign-in: backed out of Google auth, clearing half-finished flow cookies")
+                        Logbook.log("sign-in: backed out of external auth, clearing half-finished flow cookies")
                         retryLogin()
                         return
                     }
                 } else if (url.startsWith(PLAYER_URL) && !isLoginPage(url)) {
                     wasOnGoogleAuth = false
+                    setExternalAuthPending(false)
                     lastOAuthEntryUrl = null
                     if (inLoginUaMode) {
                         Logbook.log("sign-in finished: switching WebView back to desktop user agent for player")
@@ -463,6 +472,10 @@ class WebPlayerHost(private val context: Context) : BridgeHost {
             override fun onPageFinished(view: WebView, url: String) {
                 Logbook.log("page finished ${Logbook.noQuery(url).take(120)}")
                 main.removeCallbacks(loadTimeout)
+                if (clearHistoryOnFinish && LoginLoad.isSpotifyAccounts(url) && !LoginLoad.isExternalAuthUrl(url)) {
+                    clearHistoryOnFinish = false
+                    runCatching { view.clearHistory() }
+                }
                 if (url.startsWith(PLAYER_URL) && !mainFrameFailed) { pageFailures = 0; main.removeCallbacks(retryPlayerPage) }
                 _url.value = url
                 _loginRequired.value = isLoginPage(url)
@@ -486,11 +499,14 @@ class WebPlayerHost(private val context: Context) : BridgeHost {
                     return false
                 }
                 if (LoginLoad.isAllowedNavigationUrl(raw)) {
-                    if (LoginLoad.isGoogleAuthUrl(raw)) {
-                        if (LoginLoad.isShareableEntryUrl(raw)) lastOAuthEntryUrl = raw
+                    if (LoginLoad.isExternalAuthUrl(raw)) {
+                        wasOnGoogleAuth = true
+                        setExternalAuthPending(true)
+                        if (LoginLoad.isGoogleAuthUrl(raw) && LoginLoad.isShareableEntryUrl(raw)) lastOAuthEntryUrl = raw
                         if (!inLoginUaMode) setLoginUaMode(view, mobile = true)
                     } else if (request.isForMainFrame && request.url.host == PLAYER_HOST && !isLoginPage(raw) && inLoginUaMode) {
                         wasOnGoogleAuth = false
+                        setExternalAuthPending(false)
                         lastOAuthEntryUrl = null
                         Logbook.log("sign-in redirect to player: switching WebView back to desktop user agent")
                         setLoginUaMode(view, mobile = false)
@@ -561,6 +577,8 @@ class WebPlayerHost(private val context: Context) : BridgeHost {
         // the kill (seen: no page start for 4 s): the watchdog looks again after 1.5 s, not 4 s.
         if (wasLogin) {
             wasOnGoogleAuth = false
+            setExternalAuthPending(false)
+            clearHistoryOnFinish = true
             lastOAuthEntryUrl = null
             setLoginUaMode(view, mobile = true)
             loadAsked = wasLoaded
@@ -722,7 +740,13 @@ class WebPlayerHost(private val context: Context) : BridgeHost {
         // A player retry or load timeout still pending would replace the sign-in page just asked for.
         main.removeCallbacks(retryPlayerPage)
         main.removeCallbacks(loadTimeout)
+        if (isInExternalAuth()) {
+            retryLogin()
+            return@post
+        }
+        view.stopLoading()
         wasOnGoogleAuth = false
+        clearHistoryOnFinish = true
         lastOAuthEntryUrl = null
         setLoginUaMode(view, mobile = true)
         beginLoginLoad()
@@ -731,10 +755,13 @@ class WebPlayerHost(private val context: Context) : BridgeHost {
 
     /** Signs out of Spotify in this WebView, then shows the login page. */
     fun logout() = main.post {
+        view.stopLoading()
         roots.edit().remove(SIGNED_IN_KEY).apply()
         // The profile stays, with no account in it: the next sign-in on it is read as whoever it is.
         accounts.update { it.signedOut(profile) }
         wasOnGoogleAuth = false
+        setExternalAuthPending(false)
+        clearHistoryOnFinish = true
         lastOAuthEntryUrl = null
         setLoginUaMode(view, mobile = true)
         beginLoginLoad()
@@ -747,11 +774,47 @@ class WebPlayerHost(private val context: Context) : BridgeHost {
      * answers "Oops! Something went wrong" to a flow it cannot match with its own state.
      */
     fun retryLogin() = main.post {
+        view.stopLoading()
         wasOnGoogleAuth = false
+        setExternalAuthPending(false)
+        clearHistoryOnFinish = true
         lastOAuthEntryUrl = null
+        _url.value = LOGIN_URL
+        _loginRequired.value = true
         setLoginUaMode(view, mobile = true)
         beginLoginLoad()
         cleanSlate { view.loadUrl(LOGIN_URL) }
+    }
+
+    /**
+     * Handles Back navigation while the sign-in WebView is visible: clears stuck external OAuth
+     * back to Spotify's clean email login, navigates back within Spotify's form, or notifies caller
+     * to exit the login screen cleanly.
+     */
+    fun navigateLoginBack(onAction: (LoginLoad.BackAction) -> Unit) {
+        val run = Runnable {
+            val cur = view.url ?: _url.value
+            val bf = runCatching { view.copyBackForwardList() }.getOrNull()
+            val history = if (bf != null) (0 until bf.size).mapNotNull { bf.getItemAtIndex(it)?.url } else emptyList()
+            val action = LoginLoad.backAction(
+                currentUrl = cur,
+                historyUrls = history,
+                currentIndex = bf?.currentIndex ?: -1,
+                wasOnExternalAuth = isInExternalAuth(),
+            )
+            when (action) {
+                LoginLoad.BackAction.BACK_IN_WEBVIEW -> runCatching { view.goBack() }
+                LoginLoad.BackAction.RESET_TO_LOGIN -> retryLogin()
+                LoginLoad.BackAction.EXIT_LOGIN -> Unit
+            }
+            onAction(action)
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) run.run() else main.post(run)
+    }
+
+    /** Clears abandoned external OAuth state if the user exits login without completing sign-in. */
+    fun resetLoginIfExternal() {
+        if (isInExternalAuth()) retryLogin()
     }
 
     /**
@@ -781,6 +844,7 @@ class WebPlayerHost(private val context: Context) : BridgeHost {
                 // state, and clearCache(true) also drops the disk cache (false kept it).
                 webStorage().deleteAllData()
                 view.clearCache(true)
+                runCatching { view.clearHistory() }
                 then()
             }
         }
@@ -832,6 +896,8 @@ class WebPlayerHost(private val context: Context) : BridgeHost {
         accounts.update { list -> list.adding(System.currentTimeMillis()).also { name = it.second }.first }
         moveTo(name) {
             wasOnGoogleAuth = false
+            setExternalAuthPending(false)
+            clearHistoryOnFinish = true
             lastOAuthEntryUrl = null
             setLoginUaMode(view, mobile = true)
             loadAsked = true
@@ -1123,6 +1189,7 @@ class WebPlayerHost(private val context: Context) : BridgeHost {
         private val PLAYER_ROOT = Regex("""https://open\.spotify\.com/intl-[a-z]{2,3}(?:-[a-zA-Z]{2,4})?/""")
         private const val ROOT_KEY = "player_root"
         private const val SIGNED_IN_KEY = "signed_in_since"
+        private const val EXTERNAL_AUTH_PENDING_KEY = "external_auth_pending"
         private const val PLAYER_HOST = "open.spotify.com"
         private const val PAGE_LOAD_TIMEOUT_MS = 25_000L
         private const val DRM_WATCH_MS = 10_000L

@@ -12,27 +12,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,18 +41,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import com.danyfy.engine.R
 import com.danyfy.host.android.Logbook
-import com.danyfy.host.android.LoginLoad
 import com.danyfy.host.android.DanyFyRuntime
-import com.danyfy.host.android.WebPlayerHost
 import com.music.spotui.ui.screens.shareDiagnosticReport
 import com.music.spotui.ui.theme.AppAccent
 import com.music.spotui.ui.theme.AppSans
@@ -117,17 +107,27 @@ fun sendLoginReport(context: android.content.Context) {
 }
 
 /**
- * Sign-in controls floating above Spotify's WebView without taking focus from the form or keyboard.
+ * Compact icon-only button floating at top-right above Spotify's sign-in WebView so the user can
+ * copy the active sign-in link without obstructing headers or stealing focus from form fields.
  */
 @Composable
 fun LoginHelpButton() {
     val ctx = LocalContext.current
-    val density = LocalDensity.current
     val currentUrl by DanyFyRuntime.host.url.collectAsState()
     val activeUrl = remember(currentUrl) { DanyFyRuntime.host.currentLoginUrl() }
-    var open by remember { mutableStateOf(false) }
+    LoginHelpButton(
+        activeUrl = activeUrl,
+        onCopyLink = { url -> copyLoginLink(ctx, url) },
+    )
+}
+
+@Composable
+internal fun LoginHelpButton(
+    activeUrl: String,
+    onCopyLink: (String) -> Unit,
+) {
+    val density = LocalDensity.current
     var copied by remember { mutableStateOf(false) }
-    var dismissedGoogleUrl by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(copied) {
         if (!copied) return@LaunchedEffect
@@ -136,206 +136,41 @@ fun LoginHelpButton() {
     }
 
     val top = WindowInsets.statusBars.getTop(density)
-    val bottomInset = maxOf(WindowInsets.navigationBars.getBottom(density), WindowInsets.ime.getBottom(density))
     val gap = with(density) { 12.dp.roundToPx() }
-    val pillBg = Color(0xD9242424)
-
     Popup(alignment = Alignment.TopEnd, offset = IntOffset(-gap, top + gap)) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(pillBg)
-                    .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(50))
-                    .clickable {
-                        copyLoginLink(ctx, activeUrl)
-                        copied = true
-                    }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-            ) {
-                Icon(
-                    imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                    contentDescription = null,
-                    tint = if (copied) AppAccent else AppText,
-                    modifier = Modifier.size(14.dp),
-                )
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    stringResource(if (copied) R.string.login_copied else R.string.login_copy_link),
-                    color = if (copied) AppAccent else AppText,
-                    fontFamily = AppSans,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(pillBg)
-                    .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(50))
-                    .clickable { openInSecureBrowser(ctx, activeUrl) }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.OpenInBrowser,
-                    contentDescription = null,
-                    tint = AppText,
-                    modifier = Modifier.size(14.dp),
-                )
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    stringResource(R.string.login_browser_pill),
-                    color = AppText,
-                    fontFamily = AppSans,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                )
-            }
-            Text(
-                stringResource(R.string.login_help_button),
-                color = AppText, fontFamily = AppSans, fontWeight = FontWeight.Bold, fontSize = 12.sp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(pillBg)
-                    .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(50))
-                    .clickable { open = true }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-            )
-        }
+        LoginCopyLinkIconButton(
+            copied = copied,
+            onClick = {
+                onCopyLink(activeUrl)
+                copied = true
+            },
+        )
     }
+}
 
-    if (LoginLoad.isGoogleAuthUrl(currentUrl) && dismissedGoogleUrl != currentUrl) {
-        Popup(alignment = Alignment.BottomCenter, offset = IntOffset(0, -(bottomInset + gap))) {
-            Column(
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .widthIn(max = 520.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xF218181C))
-                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
-                    .padding(14.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.login_google_title),
-                        color = AppText,
-                        fontFamily = AppSans,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(
-                        onClick = { dismissedGoogleUrl = currentUrl },
-                        modifier = Modifier.size(28.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.settings_sign_in_close),
-                            tint = AppText.copy(alpha = 0.7f),
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-                Text(
-                    stringResource(R.string.login_google_detail),
-                    color = AppText.copy(alpha = 0.76f),
-                    fontFamily = AppSans,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(AppAccent)
-                            .clickable { openInSecureBrowser(ctx, activeUrl) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.OpenInBrowser,
-                            contentDescription = null,
-                            tint = Color.Black,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            stringResource(R.string.login_open_browser),
-                            color = Color.Black,
-                            fontFamily = AppSans,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color(0xFF28282E))
-                            .clickable {
-                                copyLoginLink(ctx, activeUrl)
-                                copied = true
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                            contentDescription = null,
-                            tint = AppText,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            stringResource(if (copied) R.string.login_copied else R.string.login_copy_link),
-                            color = AppText,
-                            fontFamily = AppSans,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color(0xFF28282E))
-                            .clickable {
-                                dismissedGoogleUrl = currentUrl
-                                DanyFyRuntime.host.retryLogin()
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            stringResource(R.string.login_use_email_code),
-                            color = AppText,
-                            fontFamily = AppSans,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
-                        )
-                    }
-                }
-            }
-        }
+@Composable
+internal fun LoginCopyLinkIconButton(
+    copied: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(Color(0xD9242424))
+            .border(1.dp, Color(0x26FFFFFF), CircleShape)
+            .testTag("login_copy_link_button")
+            .clickable(onClick = onClick),
+    ) {
+        Icon(
+            imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+            contentDescription = stringResource(if (copied) R.string.login_copied else R.string.login_copy_link),
+            tint = if (copied) AppAccent else AppText,
+            modifier = Modifier.size(18.dp),
+        )
     }
-
-    if (open) LoginHelpDialog(onClose = { open = false })
 }
 
 @Composable

@@ -1,9 +1,9 @@
 {
-  "version": "1.0.262",
-  "versionCode": 262,
+  "version": "1.0.263",
+  "versionCode": 263,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.262-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.262-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.262-Universal.apk",
-  "notes": "- Account Required: Removed the \"No account / Demo\" option so signing in with a Spotify or YouTube Music account is now required to open and use the app\n- English Default on Startup: The app now always starts in English instead of following a non-English phone language on launch\n- Welcome Language Switcher: Added an easy language selector right on the Welcome screen so you can switch languages immediately"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.263-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.263-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.263-Universal.apk",
+  "notes": "- Cleaner Sign-In Screen: Removed the extra Google warning popup and top text buttons, keeping only a single copy-link icon button in the top-right corner\n- Google Sign-In Back Button Fixed: Pressing Back inside Google sign-in now takes you back to Spotify's sign-in page instead of closing the app\n- No More Google Sign-In Loop: Reopening the app after backing out resets cleanly to Spotify's sign-in screen so you can sign in with email anytime"
 }

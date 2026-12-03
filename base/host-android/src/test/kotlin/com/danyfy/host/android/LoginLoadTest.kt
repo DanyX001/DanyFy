@@ -164,4 +164,74 @@ class LoginLoadTest {
         assertFalse(LoginLoad.isShareableEntryUrl(null))
         assertFalse(LoginLoad.isShareableEntryUrl(""))
     }
+
+    @Test fun `back action exits stuck google oauth back to spotify login without closing app`() {
+        assertEquals(
+            LoginLoad.BackAction.RESET_TO_LOGIN,
+            LoginLoad.backAction(
+                currentUrl = "https://accounts.google.com/v3/signin/identifier?ifkv=abc",
+                historyUrls = listOf(
+                    "https://accounts.spotify.com/login",
+                    "https://accounts.google.com/o/oauth2/v2/auth?client_id=1",
+                    "https://accounts.google.com/v3/signin/identifier?ifkv=abc",
+                ),
+                currentIndex = 2,
+                wasOnExternalAuth = true,
+            ),
+        )
+
+        assertEquals(
+            LoginLoad.BackAction.RESET_TO_LOGIN,
+            LoginLoad.backAction(
+                currentUrl = "https://accounts.spotify.com/en/login",
+                historyUrls = listOf("https://accounts.spotify.com/en/login"),
+                currentIndex = 0,
+                wasOnExternalAuth = true,
+            ),
+        )
+
+        assertEquals(
+            LoginLoad.BackAction.RESET_TO_LOGIN,
+            LoginLoad.backAction(
+                currentUrl = "https://accounts.spotify.com/authorize?client_id=1",
+                historyUrls = listOf(
+                    "https://accounts.spotify.com/en/login",
+                    "https://accounts.spotify.com/authorize?client_id=1",
+                ),
+                currentIndex = 1,
+                wasOnExternalAuth = false,
+            ),
+        )
+    }
+
+    @Test fun `back action navigates within spotify login steps and exits from root login`() {
+        assertEquals(
+            LoginLoad.BackAction.BACK_IN_WEBVIEW,
+            LoginLoad.backAction(
+                currentUrl = "https://accounts.spotify.com/en/login/password",
+                historyUrls = listOf(
+                    "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F",
+                    "https://accounts.spotify.com/en/login/password",
+                ),
+                currentIndex = 1,
+                wasOnExternalAuth = false,
+            ),
+        )
+
+        assertEquals(
+            LoginLoad.BackAction.EXIT_LOGIN,
+            LoginLoad.backAction(
+                currentUrl = "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F",
+                historyUrls = listOf("https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F"),
+                currentIndex = 0,
+                wasOnExternalAuth = false,
+            ),
+        )
+
+        assertTrue(LoginLoad.isPlainSpotifyLoginUrl("https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F"))
+        assertFalse(LoginLoad.isPlainSpotifyLoginUrl("https://accounts.google.com/v3/signin"))
+        assertTrue(LoginLoad.isExternalAuthUrl("https://accounts.google.com/v3/signin"))
+        assertTrue(LoginLoad.isExternalAuthUrl("https://appleid.apple.com/auth/authorize"))
+        assertFalse(LoginLoad.isExternalAuthUrl("https://accounts.spotify.com/en/login"))
+    }
 }
