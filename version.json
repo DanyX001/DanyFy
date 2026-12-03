@@ -1,9 +1,9 @@
 {
-  "version": "1.0.263",
-  "versionCode": 263,
+  "version": "1.0.264",
+  "versionCode": 264,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.263-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.263-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.263-Universal.apk",
-  "notes": "- Cleaner Sign-In Screen: Removed the extra Google warning popup and top text buttons, keeping only a single copy-link icon button in the top-right corner\n- Google Sign-In Back Button Fixed: Pressing Back inside Google sign-in now takes you back to Spotify's sign-in page instead of closing the app\n- No More Google Sign-In Loop: Reopening the app after backing out resets cleanly to Spotify's sign-in screen so you can sign in with email anytime"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.264-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.264-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.264-Universal.apk",
+  "notes": "- Permissions Reminder Pop-Up: Tapping Continue with unchecked permissions now prompts you with \"Allow all\" or \"Continue anyway\" and recommends enabling all permissions for reliable playback\n- Cleaner Look Selection Screen: Fixed the top background seam above \"Choose your look\" so the gradient blends smoothly behind the status bar"
 }

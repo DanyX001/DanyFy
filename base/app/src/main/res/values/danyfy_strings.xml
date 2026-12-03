@@ -229,6 +229,10 @@
     <string name="setup_battery_detail">Music keeps playing with the screen off</string>
     <string name="setup_enable">Allow</string>
     <string name="setup_continue">Continue</string>
+    <string name="setup_permissions_prompt_title">Recommended permissions</string>
+    <string name="setup_permissions_prompt_body">For DanyFy to work smoothly and reliably, we strongly recommend allowing all permissions. This ensures uninterrupted playback with the screen off, lock screen controls, Bluetooth device names, and access to your local music.</string>
+    <string name="setup_permissions_enable_all">Allow all</string>
+    <string name="setup_permissions_continue_anyway">Continue anyway</string>
     <string name="setup_intro_title">How DanyFy works</string>
     <string name="setup_intro_subtitle">Three things to know before you start.</string>
     <string name="setup_intro_spotify_title">Spotify, without the ads</string>

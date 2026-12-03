@@ -226,6 +226,10 @@
     <string name="setup_battery_detail">Музыка продолжает играть при выключенном экране</string>
     <string name="setup_enable">Разрешить</string>
     <string name="setup_continue">Продолжить</string>
+    <string name="setup_permissions_prompt_title">Рекомендуемые разрешения</string>
+    <string name="setup_permissions_prompt_body">Для стабильной и корректной работы DanyFy мы рекомендуем включить все разрешения. Это обеспечит бесперебойное воспроизведение при выключенном экране, управление с экрана блокировки, отображение Bluetooth-устройств и доступ к локальной музыке.</string>
+    <string name="setup_permissions_enable_all">Разрешить все</string>
+    <string name="setup_permissions_continue_anyway">Всё равно продолжить</string>
     <string name="setup_intro_title">Как работает DanyFy</string>
     <string name="setup_intro_subtitle">Три вещи, которые стоит знать.</string>
     <string name="setup_intro_spotify_title">Spotify без рекламы</string>

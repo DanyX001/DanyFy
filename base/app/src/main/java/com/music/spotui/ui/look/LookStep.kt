@@ -58,7 +58,7 @@ class LookOffer(val onKeep: () -> Unit)
  * (its backdrop, type and button), so the difference shows twice.
  */
 @Composable
-fun LookStep(onNext: () -> Unit, offer: LookOffer? = null) {
+fun LookStep(onNext: () -> Unit, offer: LookOffer? = null, embeddedInSetup: Boolean = false) {
     val context = LocalContext.current
     val look = LocalLook.current
     val immersive = look == Look.IMMERSIVE
@@ -72,15 +72,20 @@ fun LookStep(onNext: () -> Unit, offer: LookOffer? = null) {
     val subtle = if (immersive) Color.White.copy(alpha = 0.7f) else Color(0xFFB3B3B3)
 
     Box(Modifier.fillMaxSize()) {
-        Crossfade(look, animationSpec = tween(350), label = "lookBackdrop") {
-            if (it == Look.IMMERSIVE) {
-                MeshGradientBackground(cyclingMeshPalette(LookMeshPalettes), colorFadeMillis = MESH_CYCLE_MILLIS)
-            } else {
-                Box(Modifier.fillMaxSize().background(AppBackground))
+        if (!embeddedInSetup) {
+            Crossfade(look, animationSpec = tween(350), label = "lookBackdrop") {
+                if (it == Look.IMMERSIVE) {
+                    MeshGradientBackground(cyclingMeshPalette(LookMeshPalettes), colorFadeMillis = MESH_CYCLE_MILLIS)
+                } else {
+                    Box(Modifier.fillMaxSize().background(AppBackground))
+                }
             }
         }
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 20.dp),
+            Modifier
+                .fillMaxSize()
+                .then(if (embeddedInSetup) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
+                .padding(horizontal = 20.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(stringResource(if (offer != null) R.string.look_offer_title else R.string.setup_look_title), style = text, fontSize = 26.sp,

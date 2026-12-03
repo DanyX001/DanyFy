@@ -59,12 +59,14 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -75,10 +77,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.danyfy.engine.R
 import com.danyfy.power.BatteryExemption
 import com.music.spotui.data.local.LocalMusic
@@ -88,8 +94,9 @@ import com.music.spotui.ui.navigation.isImmersive
 
 /**
  * Shown once the music account is in place (signed in to Spotify, or another account chosen): what
- * DanyFy needs from the phone, each with its own button. Nothing is required; "Continue" goes on
- * with whatever was allowed.
+ * DanyFy needs from the phone, each with its own button. If any permission is still unchecked when
+ * tapping "Continue", a confirmation dialog recommends enabling them all or letting the user
+ * continue anyway.
  */
 object Setup {
     private const val KEY = "SetupDone"
@@ -129,6 +136,23 @@ object Setup {
 
 private fun granted(context: Context, permission: String) =
     context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+/** Runtime permissions displayed on [PermissionsStep] that have not been granted yet. */
+internal fun missingRuntimePermissions(context: Context, sdkInt: Int = Build.VERSION.SDK_INT): List<String> = buildList {
+    if (sdkInt >= 33 && !granted(context, Manifest.permission.POST_NOTIFICATIONS)) {
+        add(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    if (!LocalMusic.hasPermission(context)) {
+        add(LocalMusic.permission)
+    }
+    if (sdkInt >= 31 && !granted(context, Manifest.permission.BLUETOOTH_CONNECT)) {
+        add(Manifest.permission.BLUETOOTH_CONNECT)
+    }
+}
+
+/** True when every permission and battery exemption offered on [PermissionsStep] is enabled. */
+internal fun allSetupPermissionsGranted(context: Context, sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
+    missingRuntimePermissions(context, sdkInt).isEmpty() && BatteryExemption.isExempt(context)
 
 @Composable
 fun SetupScreen(onDone: () -> Unit) {
@@ -170,10 +194,13 @@ fun SetupScreen(onDone: () -> Unit) {
                         com.music.spotui.data.preferences.setQualityChosen(context)
                         next()
                     })
-                    STEP_LOOK -> com.music.spotui.ui.look.LookStep(onNext = {
-                        com.music.spotui.data.preferences.LookPref.setChosen(context)
-                        next()
-                    })
+                    STEP_LOOK -> com.music.spotui.ui.look.LookStep(
+                        onNext = {
+                            com.music.spotui.data.preferences.LookPref.setChosen(context)
+                            next()
+                        },
+                        embeddedInSetup = true,
+                    )
                     STEP_ACCOUNT -> AccountStep(onNext = { Setup.setAccountSeen(context); next() })
                     STEP_EXTENSIONS -> ExtensionsStep(
                         onBrowse = {
@@ -329,12 +356,36 @@ private fun Modifier.riseIn(index: Int): Modifier {
 }
 
 @Composable
-private fun PermissionsStep(onNext: () -> Unit) {
+internal fun PermissionsStep(
+    onNext: () -> Unit,
+    requestMultiplePermissions: ((Array<String>) -> Unit)? = null,
+    requestBatteryExemption: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
-    // Re-read when coming back from a system dialog or the settings.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Re-read when coming back from a system dialog or battery exemption screen.
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(800); tick++ } }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) tick++
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    var showMissingPrompt by remember { mutableStateOf(false) }
+    var askBatteryAfterRuntime by remember { mutableStateOf(false) }
+    val requestBattery = {
+        requestBatteryExemption?.invoke() ?: BatteryExemption.request(context)
+    }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    val multiLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        tick++
+        if (askBatteryAfterRuntime) {
+            askBatteryAfterRuntime = false
+            if (!BatteryExemption.isExempt(context)) requestBattery()
+        }
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -359,12 +410,99 @@ private fun PermissionsStep(onNext: () -> Unit) {
         SetupRow(
             stringResource(R.string.setup_battery_title), stringResource(R.string.setup_battery_detail),
             BatteryExemption.isExempt(context), Modifier.riseIn(row++),
-        ) { BatteryExemption.request(context) }
+        ) { requestBattery() }
         Spacer(Modifier.height(12.dp))
         Box(Modifier.riseIn(row)) {
-            SetupButton(stringResource(R.string.setup_continue), onNext)
+            SetupButton(
+                text = stringResource(R.string.setup_continue),
+                onClick = {
+                    if (allSetupPermissionsGranted(context)) onNext() else showMissingPrompt = true
+                },
+            )
         }
     }
+    if (showMissingPrompt) {
+        MissingPermissionsDialog(
+            onEnableAll = {
+                showMissingPrompt = false
+                val missing = missingRuntimePermissions(context)
+                val needsBattery = !BatteryExemption.isExempt(context)
+                if (missing.isNotEmpty()) {
+                    askBatteryAfterRuntime = needsBattery
+                    if (requestMultiplePermissions != null) {
+                        requestMultiplePermissions(missing.toTypedArray())
+                    } else {
+                        multiLauncher.launch(missing.toTypedArray())
+                    }
+                } else if (needsBattery) {
+                    askBatteryAfterRuntime = false
+                    requestBattery()
+                }
+            },
+            onContinueAnyway = {
+                showMissingPrompt = false
+                onNext()
+            },
+            onDismiss = { showMissingPrompt = false },
+        )
+    }
+}
+
+@Composable
+private fun MissingPermissionsDialog(
+    onEnableAll: () -> Unit,
+    onContinueAnyway: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val immersive = isImmersive()
+    val accent = if (immersive) Immersive.Accent else AppAccent
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = if (immersive) tone(0xFF1E1E24) else tone(0xFF242424),
+        modifier = Modifier.testTag("setup_permissions_dialog"),
+        title = {
+            Text(
+                text = stringResource(R.string.setup_permissions_prompt_title),
+                color = AppText,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(R.string.setup_permissions_prompt_body),
+                color = if (immersive) Color.White.copy(alpha = 0.78f) else AppMuted,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onEnableAll,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (immersive) Color.White else accent,
+                    contentColor = Color.Black,
+                ),
+                modifier = Modifier.testTag("setup_permissions_enable_all"),
+            ) {
+                Text(
+                    text = stringResource(R.string.setup_permissions_enable_all),
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onContinueAnyway,
+                modifier = Modifier.testTag("setup_permissions_continue_anyway"),
+            ) {
+                Text(
+                    text = stringResource(R.string.setup_permissions_continue_anyway),
+                    color = AppText.copy(alpha = 0.85f),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+    )
 }
 
 /** Onboarding, step one: how DanyFy streams and saves music (changed later in Settings). */
