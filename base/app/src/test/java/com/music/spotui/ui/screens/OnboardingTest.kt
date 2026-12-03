@@ -47,7 +47,8 @@ class OnboardingTest {
     private fun entry(
         signedIn: Boolean, chosen: Boolean, provider: String, setup: Boolean = true,
         connecting: Boolean = false, choosing: Boolean = false, tv: Boolean = false,
-    ) = Onboarding.entry(signedIn, chosen, provider, setup, connecting, choosing, tv)
+        ytmSignedIn: Boolean = false,
+    ) = Onboarding.entry(signedIn, chosen, provider, setup, connecting, choosing, tv, ytmSignedIn)
 
     @Test fun `a new install chooses its account before Spotify's sign-in`() {
         // Welcome first; its button leads to the account choice, not to Spotify's sign-in page.
@@ -66,15 +67,21 @@ class OnboardingTest {
         assertEquals(listOf(STEP_INTRO, STEP_LOOK, STEP_QUALITY, STEP_PERMISSIONS, STEP_EXTENSIONS), steps)
     }
 
-    @Test fun `no account or YouTube Music opens with no Spotify sign-in`() {
-        assertEquals(AfterChoice.APP, Onboarding.afterChoice(AccountProviders.NONE, ytmSignedIn = false))
-        assertEquals(Entry.SETUP, entry(signedIn = false, chosen = true, provider = AccountProviders.NONE))
-        assertEquals(Entry.APP, entry(signedIn = false, chosen = true, provider = AccountProviders.NONE, setup = false))
-        // YouTube Music: its own sign-in while signed out, then the app.
+    @Test fun `account is required and YouTube Music opens only once signed in`() {
+        assertEquals(listOf(AccountProviders.SPOTIFY, AccountProviders.YTMUSIC), AccountProviders.OFFERED)
+        assertFalse(AccountProviders.NONE in AccountProviders.OFFERED)
+        assertEquals(AccountProviders.SPOTIFY, AccountProviders.normalized(AccountProviders.NONE))
+        assertEquals(AfterChoice.SPOTIFY_SIGN_IN, Onboarding.afterChoice(AccountProviders.NONE, ytmSignedIn = false))
+        assertEquals(Entry.WELCOME, entry(signedIn = false, chosen = true, provider = AccountProviders.NONE))
+        assertEquals(Entry.WELCOME, entry(signedIn = false, chosen = true, provider = AccountProviders.NONE, setup = false))
+        // YouTube Music: requires sign-in before opening the app or setup.
         assertEquals(AfterChoice.YTM_SIGN_IN, Onboarding.afterChoice(AccountProviders.YTMUSIC, ytmSignedIn = false))
         assertEquals(AfterChoice.APP, Onboarding.afterChoice(AccountProviders.YTMUSIC, ytmSignedIn = true))
-        assertEquals(Entry.SETUP, entry(signedIn = false, chosen = true, provider = AccountProviders.YTMUSIC))
-        assertTrue(Onboarding.opensWithoutSpotify(accountChosen = true, provider = AccountProviders.YTMUSIC, tv = false))
+        assertEquals(Entry.WELCOME, entry(signedIn = false, chosen = true, provider = AccountProviders.YTMUSIC, ytmSignedIn = false))
+        assertFalse(Onboarding.opensWithoutSpotify(accountChosen = true, provider = AccountProviders.YTMUSIC, tv = false, ytmSignedIn = false))
+        assertEquals(Entry.SETUP, entry(signedIn = false, chosen = true, provider = AccountProviders.YTMUSIC, ytmSignedIn = true))
+        assertEquals(Entry.APP, entry(signedIn = false, chosen = true, provider = AccountProviders.YTMUSIC, setup = false, ytmSignedIn = true))
+        assertTrue(Onboarding.opensWithoutSpotify(accountChosen = true, provider = AccountProviders.YTMUSIC, tv = false, ytmSignedIn = true))
         // Still on the choice (nothing confirmed): another provider ticked does not open the app under it.
         assertEquals(Entry.ACCOUNT, entry(signedIn = false, chosen = false, provider = AccountProviders.NONE, choosing = true))
     }

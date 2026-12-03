@@ -1052,56 +1052,26 @@ private fun OrientationRow() {
 }
 
 /** "App language": follow the phone, or any language the app has strings for. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun LanguageRow() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val current = remember { com.music.spotui.data.AppLanguage.current(ctx) }
     var picking by remember { androidx.compose.runtime.mutableStateOf(false) }
     val auto = stringResource(R.string.language_auto)
-    fun label(tag: String) = if (tag == com.music.spotui.data.AppLanguage.SYSTEM) auto else com.music.spotui.data.AppLanguage.nativeName(tag)
     androidx.compose.foundation.layout.Column(
         Modifier.fillMaxWidth().clickable { picking = true }.padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
         Text(stringResource(R.string.settings_item_app_language_title), color = AppText, fontSize = 16.sp)
-        Text(label(current), color = AppMuted, fontSize = 12.sp)
+        Text(com.music.spotui.ui.components.appLanguageLabel(current, auto), color = AppMuted, fontSize = 12.sp)
     }
-    if (picking) androidx.compose.material3.ModalBottomSheet(
-        onDismissRequest = { picking = false },
-        containerColor = tone(0xFF282828),
-    ) {
-        androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-            item {
-                Text(stringResource(R.string.settings_item_app_language_title), color = AppText, fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-                Text(stringResource(R.string.language_partial_note), color = AppMuted, fontSize = 12.sp,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp))
-            }
-            items(com.music.spotui.data.AppLanguage.AVAILABLE.size) { i ->
-                val tag = com.music.spotui.data.AppLanguage.AVAILABLE[i]
-                val selected = tag == current
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable {
-                        picking = false
-                        if (!selected) {
-                            com.music.spotui.data.AppLanguage.apply(ctx, tag)
-                            // Screens take the new language when the activity is rebuilt.
-                            generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }
-                                .filterIsInstance<android.app.Activity>().firstOrNull()?.recreate()
-                        }
-                    }.padding(horizontal = 20.dp, vertical = 8.dp),
-                ) {
-                    androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
-                        Text(label(tag), color = if (selected) com.music.spotui.ui.theme.AppAccent else AppText, fontSize = 16.sp)
-                        if (tag == com.music.spotui.data.AppLanguage.SYSTEM)
-                            Text(stringResource(R.string.language_auto_detail), color = AppMuted, fontSize = 12.sp)
-                    }
-                    if (selected) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Check, null, tint = com.music.spotui.ui.theme.AppAccent)
-                }
-            }
-        }
-    }
+    if (picking) com.music.spotui.ui.components.AppLanguageSheet(
+        current = current,
+        onSelect = { tag ->
+            picking = false
+            com.music.spotui.ui.components.selectAppLanguage(ctx, current, tag)
+        },
+        onDismiss = { picking = false },
+    )
 }
 
 /**

@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 class DanyFyApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        com.music.spotui.data.AppLanguage.ensureInitialEnglish(this)
         // A crash or a freeze of the last run, back in this run's diagnostic report.
         com.danyfy.host.android.LastExit.install(this)
         com.music.spotui.data.api.AppUpdater.attach(this)

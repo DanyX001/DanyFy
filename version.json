@@ -1,9 +1,9 @@
 {
-  "version": "1.0.261",
-  "versionCode": 261,
+  "version": "1.0.262",
+  "versionCode": 262,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.261-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.261-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.261-Universal.apk",
-  "notes": "- Winter Holiday Snowfall: Added smooth snow falling across the app powered by our Rust particle engine, turning on automatically at Dec 1 00:00 through Jan 7 23:59 in your local time\n- Holiday Avatar Hats: Your profile picture now wears a cozy Santa hat in Winter (Dec 1 – Jan 7) and a Witch hat with spooky glow particles for Halloween (Oct 24 – Nov 1)\n- Easy Preview & Toggle: Added Holiday effects in Settings -> Display (Automatic, Winter, Halloween, or Off) so you can test or toggle holidays anytime"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.262-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.262-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.262-Universal.apk",
+  "notes": "- Account Required: Removed the \"No account / Demo\" option so signing in with a Spotify or YouTube Music account is now required to open and use the app\n- English Default on Startup: The app now always starts in English instead of following a non-English phone language on launch\n- Welcome Language Switcher: Added an easy language selector right on the Welcome screen so you can switch languages immediately"
 }

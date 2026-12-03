@@ -35,19 +35,28 @@ enum class AfterChoice {
  * is asked nothing again. A TV keeps its Spotify sign-in: its short app is Spotify's.
  */
 object Onboarding {
-    /** The app opens with no Spotify session: another music account (or none) was chosen. */
-    fun opensWithoutSpotify(accountChosen: Boolean, provider: String, tv: Boolean): Boolean =
-        !tv && accountChosen && provider != AccountProviders.SPOTIFY
+    /** The app opens with no Spotify session only when another music account (YouTube Music) is chosen and signed in. */
+    fun opensWithoutSpotify(
+        accountChosen: Boolean,
+        provider: String,
+        tv: Boolean,
+        ytmSignedIn: Boolean = false,
+    ): Boolean = !tv && accountChosen && provider == AccountProviders.YTMUSIC && ytmSignedIn
 
     /** The app's pages (or the steps before them) are open to the user. */
-    fun open(spotifySignedIn: Boolean, accountChosen: Boolean, provider: String, tv: Boolean): Boolean =
-        spotifySignedIn || opensWithoutSpotify(accountChosen, provider, tv)
+    fun open(
+        spotifySignedIn: Boolean,
+        accountChosen: Boolean,
+        provider: String,
+        tv: Boolean,
+        ytmSignedIn: Boolean = false,
+    ): Boolean = spotifySignedIn || opensWithoutSpotify(accountChosen, provider, tv, ytmSignedIn)
 
     fun entry(
         spotifySignedIn: Boolean, accountChosen: Boolean, provider: String, setupNeeded: Boolean,
-        connecting: Boolean, choosingAccount: Boolean, tv: Boolean,
+        connecting: Boolean, choosingAccount: Boolean, tv: Boolean, ytmSignedIn: Boolean = false,
     ): Entry {
-        val open = open(spotifySignedIn, accountChosen, provider, tv)
+        val open = open(spotifySignedIn, accountChosen, provider, tv, ytmSignedIn)
         return when {
             open && setupNeeded -> Entry.SETUP
             open -> Entry.APP
@@ -60,11 +69,10 @@ object Onboarding {
     /** The welcome screen's button leads to the account choice (a TV: to Spotify's sign-in, as before). */
     fun welcomeChoosesAccount(tv: Boolean): Boolean = !tv
 
-    /** Continue on the account choice: Spotify's sign-in only for Spotify, YouTube Music's own for it while signed out. */
+    /** Continue on the account choice: Spotify's sign-in for Spotify (or fallback), YouTube Music's own while signed out. */
     fun afterChoice(provider: String, ytmSignedIn: Boolean): AfterChoice = when (provider) {
-        AccountProviders.SPOTIFY -> AfterChoice.SPOTIFY_SIGN_IN
         AccountProviders.YTMUSIC -> if (ytmSignedIn) AfterChoice.APP else AfterChoice.YTM_SIGN_IN
-        else -> AfterChoice.APP
+        else -> AfterChoice.SPOTIFY_SIGN_IN
     }
 
     /**

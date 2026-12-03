@@ -115,7 +115,12 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(com.music.spotui.data.AppLanguage.wrapBaseContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.music.spotui.data.AppLanguage.ensureInitialEnglish(this)
         super.onCreate(savedInstanceState)
         // Edge to edge on every Android version (15+ enforces it, 14 and older do not): the pages draw
         // under the status bar and handle its inset, otherwise a band of the window's colour sits
@@ -143,7 +148,7 @@ class MainActivity : AppCompatActivity() {
                         // The music account first, Spotify's sign-in only when Spotify is the one chosen.
                         val entry = com.music.spotui.ui.screens.Onboarding.entry(
                             signedIn, accountChosen, com.music.spotui.data.preferences.AccountProviderPref.id,
-                            setupNeeded, connecting, choosingAccount, tv,
+                            setupNeeded, connecting, choosingAccount, tv, com.music.spotui.di.YtmRuntime.signedIn,
                         )
                         when {
                             showLook -> com.music.spotui.ui.look.LookStep(onNext = {
@@ -436,9 +441,9 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    /** Another music account than Spotify (or none) was chosen: no Spotify sign-in is ever asked of the user. */
+    /** Another music account than Spotify (YouTube Music) is chosen and signed in: no Spotify sign-in is asked of the user. */
     private fun withoutSpotify(): Boolean = com.music.spotui.ui.screens.Onboarding.opensWithoutSpotify(
-        accountChosen, com.music.spotui.data.preferences.AccountProviderPref.id, tv)
+        accountChosen, com.music.spotui.data.preferences.AccountProviderPref.id, tv, com.music.spotui.di.YtmRuntime.signedIn)
 
     /**
      * The account choice's Continue: Spotify's sign-in page for Spotify; for another account (signed

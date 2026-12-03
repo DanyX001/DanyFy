@@ -87,6 +87,9 @@ fun WelcomeScreen(onLogin: () -> Unit) {
     Box(Modifier.fillMaxSize().background(AppBackground)) {
         Glow(Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 28.dp, vertical = 24.dp)) {
+            com.music.spotui.ui.components.AppLanguagePickerPill(
+                modifier = Modifier.align(Alignment.TopEnd),
+            )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
