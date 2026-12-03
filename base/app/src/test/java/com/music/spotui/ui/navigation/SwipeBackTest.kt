@@ -1105,7 +1105,57 @@ class SwipeBackTest {
         rule.waitForIdle()
 
         assertEquals(listOf(SettingsPage.Playback), stack.toList())
-        assertTrue("expected Playback to settle cleanly at 0f: ${playbackOffsets.last()}", playbackOffsets.last() <= 0.005f)
+        assertTrue("expected Playback to settle cleanly at 0f: offsets=$playbackOffsets", playbackOffsets.last() <= 0.005f)
+        val intermediateFrames = playbackOffsets.count { it in 0.05f..0.95f }
+        assertTrue(
+            "expected smooth slide enter animation across intermediate offsets (got $intermediateFrames intermediate frames in $playbackOffsets)",
+            intermediateFrames >= 4,
+        )
+    }
+
+    @Test
+    fun settingsStackHostPopButtonSlidesOutSmoothlyAcrossFrames() {
+        val stack = mutableStateListOf(SettingsPage.Playback)
+        val playbackOffsets = mutableListOf<Float>()
+        var recordPlayback = false
+
+        rule.setContent {
+            CompositionLocalProvider(LocalLook provides Look.IMMERSIVE) {
+                SettingsStackHost(
+                    stack = stack,
+                    rootPage = SettingsPage.Root,
+                    depthOf = SettingsPage::depth,
+                    modifier = Modifier.width(360.dp).height(640.dp),
+                    onLayerOffsetFraction = { page, frac ->
+                        if (recordPlayback && page == SettingsPage.Playback) {
+                            playbackOffsets += frac
+                        }
+                    },
+                ) { p ->
+                    Box(Modifier.fillMaxSize().testTag("pop_${p.name}"))
+                }
+            }
+        }
+        rule.waitForIdle()
+
+        rule.mainClock.autoAdvance = false
+        try {
+            recordPlayback = true
+            rule.runOnUiThread {
+                stack.removeAt(stack.lastIndex)
+            }
+            repeat(40) { rule.mainClock.advanceTimeByFrame() }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        rule.waitForIdle()
+
+        assertTrue(stack.isEmpty())
+        val intermediateFrames = playbackOffsets.count { it in 0.05f..0.95f }
+        assertTrue(
+            "expected smooth slide exit animation across intermediate offsets on back button (got $intermediateFrames in $playbackOffsets)",
+            intermediateFrames >= 4,
+        )
     }
 
     @Test

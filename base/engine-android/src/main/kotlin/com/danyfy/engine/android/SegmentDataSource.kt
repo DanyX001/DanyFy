@@ -74,6 +74,13 @@ internal class CdnItem(val media: PlayableMedia, private val http: Http, private
         itemScope.cancel()
     }
 
+    /** Aborts queued background lookahead downloads during a track switch without discarding active playback data. */
+    fun cancelLookaheads() {
+        prefetchJob?.cancel()
+        inFlight.values.forEach { it.cancel() }
+        inFlight.clear()
+    }
+
     /** Set by the player when the item is loaded: first-bytes latency counts from there. */
     @Volatile var loadedAtMs = 0L
     val totalBytes = AtomicLong()
@@ -153,11 +160,11 @@ internal class CdnItem(val media: PlayableMedia, private val http: Http, private
         enqueueLookahead(next2)
     }
 
-    /** Starts background fetches for the init chunk and first audio segments as soon as load begins. */
+    /** Starts background fetches for only the init chunk and first audio segment so cold/skip loads don't contend on segment 2. */
     fun warmInitialChunks() {
         if (cancelled || length == C.LENGTH_UNSET.toLong()) return
         enqueueLookahead(0L)
-        triggerLookahead(0L)
+        nextChunkStart(0L)?.let(::enqueueLookahead)
     }
 
     private fun enqueueLookahead(targetStart: Long) {

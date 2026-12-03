@@ -1226,6 +1226,40 @@ class SessionTest {
         assertEquals(NativeEngine.RepeatMode.OFF, rig.engine.repeatMode)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun skip_resolves_non_preloaded_media_in_parallel_while_keeping_finalize_before_load() = runTest {
+        val rig = playing(this)
+        val resolvesBefore = rig.http.count("/storage-resolve/")
+        val finalizeGate = CompletableDeferred<Unit>()
+        rig.http.gates["track_data_finalized"] = finalizeGate
+
+        // Pick a non-preloaded state index so replaceState has to resolve fresh CDN/seektable URLs.
+        val skipTo = rig.states.indices.first { i ->
+            i != 2 && i != rig.advanceOf(2) &&
+                rig.states[i].jsonObject["track"] != null &&
+                rig.trackUriOf(i).startsWith("spotify:track:") &&
+                rig.trackUriOf(i) != rig.trackUriOf(rig.advanceOf(2))
+        }
+        rig.sockets.socket.incoming.trySend(rig.replaceState(skipTo, paused = false, seekTo = 0))
+        runCurrent()
+
+        // While finalize PUT is still in flight on the server, resolve (/storage-resolve/) already completed concurrently,
+        // and before_track_load has NOT jumped ahead of track_data_finalized.
+        assertEquals(resolvesBefore + 1, rig.http.count("/storage-resolve/"))
+        assertEquals(listOf("before_track_load", "started_playing", "track_data_finalized"), rig.http.debugSources())
+        assertFalse(rig.player.calls.any { it.startsWith("load ${rig.trackUriOf(skipTo)}") })
+
+        finalizeGate.complete(Unit)
+        runCurrent()
+
+        assertEquals(
+            listOf("before_track_load", "started_playing", "track_data_finalized", "before_track_load"),
+            rig.http.debugSources(),
+        )
+        assertTrue(rig.player.calls.any { it.startsWith("load ${rig.trackUriOf(skipTo)} @0 play=true") })
+    }
+
     /** A rig playing state 2 from 0, 10 s in (started_playing sent, next track preloaded). */
     private suspend fun playing(scope: kotlinx.coroutines.test.TestScope): Rig {
         val rig = Rig(scope.backgroundScope)

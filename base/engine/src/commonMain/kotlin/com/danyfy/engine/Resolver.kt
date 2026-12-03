@@ -5,6 +5,8 @@ package com.danyfy.engine
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
@@ -23,9 +25,12 @@ internal class Resolver(
     private val env: Environment,
 ) {
     private val cache = HashMap<String, PlayableMedia>()
+    private val cacheLock = Mutex()
     var spclient: String = ""
 
-    fun cached(fileId: String): PlayableMedia? = cache[fileId]?.takeIf { it.expiresAtMs - 60_000 > env.nowMs() }
+    suspend fun cached(fileId: String): PlayableMedia? = cacheLock.withLock {
+        cache[fileId]?.takeIf { it.expiresAtMs - 60_000 > env.nowMs() }
+    }
 
     suspend fun resolve(track: SmTrack, filter: Long, lowest: Boolean = false): PlayableMedia {
         val file = chooseFile(track, filter, lowest)
@@ -52,7 +57,7 @@ internal class Resolver(
             srRes to stDeferred.await()
         }
         val media = toMedia(track, file, sr, st, config, env.nowMs())
-        cache[file.fileId] = media
+        cacheLock.withLock { cache[file.fileId] = media }
         return media
     }
 

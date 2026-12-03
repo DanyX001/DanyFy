@@ -296,6 +296,31 @@ internal object ColdResumePolicy {
         return playsElsewhere || (active != null && active != selfDeviceId) || (active == null && hasSession)
     }
 
+    /**
+     * Attempts a Connect transfer only when [shouldClaim] holds; returns false immediately without
+     * awaiting state hydration if [transfer] fails (e.g. HTTP 500 on an inactive session).
+     */
+    suspend fun claimClusterBeforeCommand(
+        shouldClaim: Boolean,
+        transfer: suspend () -> Unit,
+        awaitActiveNow: suspend () -> Unit,
+        onFailure: (Throwable) -> Unit,
+    ): Boolean {
+        if (!shouldClaim) return false
+        val claimed = try {
+            transfer()
+            true
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            onFailure(t)
+            false
+        }
+        if (!claimed) return false
+        awaitActiveNow()
+        return true
+    }
+
     fun pickColdResumeTarget(
         cluster: Cluster?,
         lastLocalPlay: AdRecoveryTarget?,
@@ -520,6 +545,7 @@ object NativeAudio : com.danyfy.spotify.AccountAudio, com.danyfy.spotify.sync.Mi
             playlistTracks = prev?.playlistTracks?.takeIf { contextUri == prev.contextUri },
         )
         commandAtMs = System.currentTimeMillis()
+        player?.prepareSwitch(keepPreloadedFileId = null, fadeOutMs = 120L)
         val since = e.clockMs()
         try {
             // A song played alone is its own context.
@@ -626,9 +652,9 @@ object NativeAudio : com.danyfy.spotify.AccountAudio, com.danyfy.spotify.sync.Mi
         foreground()
         ensureActiveTrack(e, "restore")
         commandAtMs = System.currentTimeMillis()
-        // Silence/fade any ongoing crossfade or old track immediately so the speaker does not keep
-        // playing the previous song for 1-2 s while skip_next + replace_state complete.
-        player?.fadeOutCurrent(160L)
+        // Silence/fade any ongoing crossfade or old track and abort background lookaheads
+        // while keeping any staged preload for the upcoming next track intact.
+        player?.prepareSwitch(keepPreloadedFileId = e.preloadedFileId(), fadeOutMs = 120L)
         try {
             e.skipNext()
         } catch (c: kotlinx.coroutines.CancellationException) {
@@ -642,7 +668,7 @@ object NativeAudio : com.danyfy.spotify.AccountAudio, com.danyfy.spotify.sync.Mi
         val e = readyForCommand()
         foreground()
         ensureActiveTrack(e, "restore")
-        player?.fadeOutCurrent(160L)
+        player?.prepareSwitch(keepPreloadedFileId = null, fadeOutMs = 120L)
         try {
             e.previous()
         } catch (c: kotlinx.coroutines.CancellationException) {
@@ -717,7 +743,8 @@ object NativeAudio : com.danyfy.spotify.AccountAudio, com.danyfy.spotify.sync.Mi
     override suspend fun remotePrevious(positionMs: Long, targetDeviceId: String?): Boolean =
         if (positionMs > 3_000L) remoteSeek(0L, targetDeviceId) else sendRemote("skip_prev", targetDeviceId)
     fun fadeOutForSkip(abortInFlightLoad: Boolean = false) {
-        player?.fadeOutCurrent(120L)
+        val keepFileId = if (abortInFlightLoad) null else engine?.preloadedFileId()
+        player?.prepareSwitch(keepPreloadedFileId = keepFileId, fadeOutMs = 120L)
         if (abortInFlightLoad) {
             engine?.abortPendingTrackLoad()
         }
@@ -735,7 +762,7 @@ object NativeAudio : com.danyfy.spotify.AccountAudio, com.danyfy.spotify.sync.Mi
         val e = readyForCommand()
         foreground()
         commandAtMs = System.currentTimeMillis()
-        player?.fadeOutCurrent(120L)
+        player?.prepareSwitch(keepPreloadedFileId = null, fadeOutMs = 120L)
         val rawCtx = contextUri?.takeIf { it.isNotBlank() }
             ?: e.now.value?.contextUri?.takeIf { it.isNotBlank() }
             ?: lastLocalPlay?.contextUri?.takeIf { it.isNotBlank() }
@@ -789,10 +816,12 @@ object NativeAudio : com.danyfy.spotify.AccountAudio, com.danyfy.spotify.sync.Mi
         val active = cluster?.activeDeviceId
         if (ColdResumePolicy.shouldClaimCluster(e.playsElsewhere.value, cluster, e.deviceId)) {
             log("claiming active playback onto native engine before command (was ${active ?: "inactive-session"})")
-            runCatching { e.transfer(transferMode) }
-                .onFailure { log("transfer before $transferMode failed: ${it.message}") }
-            transferred = true
-            withTimeoutOrNull(LOAD_WAIT_MS) { e.now.first { it != null } }
+            transferred = ColdResumePolicy.claimClusterBeforeCommand(
+                shouldClaim = true,
+                transfer = { e.transfer(transferMode) },
+                awaitActiveNow = { withTimeoutOrNull(LOAD_WAIT_MS) { e.now.first { it != null } } },
+                onFailure = { err -> log("transfer before $transferMode failed: ${err.message}") },
+            )
         }
         if (e.now.value == null) {
             val target = ColdResumePolicy.pickColdResumeTarget(

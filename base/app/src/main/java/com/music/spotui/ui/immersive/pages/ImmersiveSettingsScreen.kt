@@ -4,11 +4,9 @@ import com.music.spotui.ui.immersive.sheets.ImmersiveAlertDialog
 import com.music.spotui.data.preferences.TransitionPref.Mode as TransitionMode
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -125,15 +123,15 @@ private val DownloadChoices = listOf(
 )
 
 /**
- * Deterministic 2-layer Settings transition & predictive-back host: moves the top page on frame 0
- * with zero channel backlog, preserves page state via `key`, and never overshoots or re-peeks
- * when a back peek is released.
+ * Deterministic 2-layer Settings transition & predictive-back host: moves the top page cleanly from
+ * frame 0 via a single Compose-snapshot [revealFraction] (never gated behind non-snapshot flags),
+ * preserves page state via `key`, and never overshoots or re-peeks when a back peek is released.
  */
 @Stable
-private class SettingsStackController<T : Any>(initialPage: T) {
+internal class SettingsStackController<T : Any>(initialPage: T) {
     var lastObservedTop: T = initialPage
     var predCommitTarget: T? = null
-    var syncInitialReveal: Float? = null
+    var lastTriggerNs: Long = 0L
 
     var under by mutableStateOf<T?>(null)
     var over by mutableStateOf(initialPage)
@@ -143,15 +141,14 @@ private class SettingsStackController<T : Any>(initialPage: T) {
     var predictiveDrivenByAnim by mutableStateOf(false)
     var predictiveProgress by mutableFloatStateOf(0f)
     var transitionGen by mutableIntStateOf(0)
-    var useSpringDriver = false
-    val springFraction = androidx.compose.runtime.mutableFloatStateOf(0f)
+    val revealFraction = androidx.compose.runtime.mutableFloatStateOf(0f)
 
     /**
-     * Synchronizes push/pop layer assignments BEFORE the first frame draws so a tapped setting
-     * starts cleanly off-screen at x = +width instead of flashing at x = 0 for a frame, and
-     * never gets dropped during a predictive-back cancel rewind.
+     * Synchronizes push/pop layer assignments AND initial snapshot [revealFraction] BEFORE the
+     * first frame draws so a tapped setting starts cleanly off-screen at x = +width, invalidates
+     * `graphicsLayer` on every spring/fade step, and never gets dropped on predictive-back cancel.
      */
-    fun syncWithTarget(page: T, depthOf: (T) -> Int) {
+    fun syncWithTarget(page: T, depthOf: (T) -> Int, nowNs: Long = System.nanoTime()) {
         if (page == lastObservedTop) return
         val prev = lastObservedTop
         lastObservedTop = page
@@ -161,12 +158,11 @@ private class SettingsStackController<T : Any>(initialPage: T) {
             inPredictiveBack = false
             predictiveDrivenByAnim = false
             predictiveProgress = 0f
-            useSpringDriver = false
+            revealFraction.floatValue = 0f
             under = null
             over = page
             isPop = false
             transitionActive = false
-            syncInitialReveal = null
             return
         }
         predCommitTarget = null
@@ -178,10 +174,8 @@ private class SettingsStackController<T : Any>(initialPage: T) {
         under = if (pushing) prev else page
         over = if (pushing) page else prev
         isPop = !pushing
-        val init = if (pushing) 1f else 0f
-        syncInitialReveal = init
-        springFraction.floatValue = init
-        useSpringDriver = false
+        revealFraction.floatValue = if (pushing) 1f else 0f
+        lastTriggerNs = nowNs
         transitionActive = true
         transitionGen++
     }
@@ -201,10 +195,6 @@ internal fun <T : Any> SettingsStackHost(
     val ctrl = remember(rootPage) { SettingsStackController(page) }
     ctrl.syncWithTarget(page, depthOf)
 
-    val reveal = remember {
-        Animatable(0f).apply { updateBounds(lowerBound = 0f, upperBound = 1f) }
-    }
-
     val hasSub = stack.isNotEmpty()
     DisposableEffect(hasSub) {
         if (hasSub) SwipeBackState.pushDirectBack()
@@ -220,13 +210,18 @@ internal fun <T : Any> SettingsStackHost(
         target: Float,
         stiffness: Double,
         damping: Double,
+        initialNs: Long,
     ) {
         var pos = revealState.floatValue.toDouble()
         var vel = 0.0
-        var lastNs = androidx.compose.runtime.withFrameNanos { it }
+        var lastNs = initialNs
         while (true) {
             val nowNs = androidx.compose.runtime.withFrameNanos { it }
-            val dt = ((nowNs - lastNs) / 1e9).coerceIn(0.0, 0.025)
+            val dt = if (lastNs > 0L && nowNs >= lastNs) {
+                ((nowNs - lastNs) / 1e9).coerceIn(1.0 / 120.0, 0.025)
+            } else {
+                1.0 / 120.0
+            }
             lastNs = nowNs
             val active = if (com.music.spotui.rust.DanyFyRustAudio.available) {
                 val keep = com.music.spotui.rust.DanyFyRustAudio.nativeStepSpring(
@@ -256,37 +251,52 @@ internal fun <T : Any> SettingsStackHost(
         }
     }
 
+    suspend fun animateEasedReveal(
+        revealState: androidx.compose.runtime.MutableFloatState,
+        target: Float,
+        durationMs: Int,
+        easing: Easing,
+        initialNs: Long = 0L,
+    ) {
+        val start = revealState.floatValue
+        if (durationMs <= 0 || kotlin.math.abs(target - start) < 0.0005f) {
+            revealState.floatValue = target
+            return
+        }
+        val startNs = initialNs.takeIf { it > 0L } ?: androidx.compose.runtime.withFrameNanos { it }
+        val durNs = durationMs * 1_000_000f
+        while (true) {
+            val nowNs = androidx.compose.runtime.withFrameNanos { it }
+            val raw = ((nowNs - startNs) / durNs).coerceIn(0f, 1f)
+            val eased = easing.transform(raw)
+            revealState.floatValue = (start + (target - start) * eased).coerceIn(0f, 1f)
+            if (raw >= 1f) break
+        }
+    }
+
     val currentGen = ctrl.transitionGen
     LaunchedEffect(currentGen) {
         if (currentGen == 0 || !ctrl.transitionActive || ctrl.inPredictiveBack) return@LaunchedEffect
-        val initFrac = ctrl.syncInitialReveal
-        ctrl.syncInitialReveal = null
         val pushing = !ctrl.isPop
-        if (initFrac != null) {
-            reveal.snapTo(initFrac)
-            ctrl.springFraction.floatValue = initFrac
-            ctrl.useSpringDriver = !reduce
-        }
+        val initialNs = ctrl.lastTriggerNs
         if (reduce) {
-            ctrl.useSpringDriver = false
-            reveal.animateTo(
-                if (pushing) 0f else 1f,
-                tween(com.music.spotui.ui.immersive.motion.ImmersiveMotion.FADE_MS),
+            animateEasedReveal(
+                revealState = ctrl.revealFraction,
+                target = if (pushing) 0f else 1f,
+                durationMs = com.music.spotui.ui.immersive.motion.ImmersiveMotion.FADE_MS,
+                easing = LinearEasing,
+                initialNs = initialNs,
             )
         } else if (pushing) {
-            ctrl.useSpringDriver = true
-            animateClampedSpring(ctrl.springFraction, 0f, stiffness = 520.0, damping = 42.0)
+            animateClampedSpring(ctrl.revealFraction, 0f, stiffness = 560.0, damping = 42.0, initialNs = initialNs)
         } else {
-            ctrl.useSpringDriver = true
-            animateClampedSpring(ctrl.springFraction, 1f, stiffness = 620.0, damping = 47.0)
+            animateClampedSpring(ctrl.revealFraction, 1f, stiffness = 640.0, damping = 47.0, initialNs = initialNs)
         }
         if (ctrl.transitionGen == currentGen && !ctrl.inPredictiveBack) {
-            ctrl.useSpringDriver = false
             ctrl.under = null
             ctrl.over = ctrl.lastObservedTop
             ctrl.transitionActive = false
-            ctrl.syncInitialReveal = null
-            reveal.snapTo(0f)
+            ctrl.revealFraction.floatValue = 0f
         }
     }
 
@@ -295,15 +305,13 @@ internal fun <T : Any> SettingsStackHost(
         val currentPage = stack.lastOrNull() ?: rootPage
         val capturedGen = ++ctrl.transitionGen
         ctrl.transitionActive = false
-        ctrl.useSpringDriver = false
-        ctrl.syncInitialReveal = null
         ctrl.inPredictiveBack = true
         ctrl.predictiveDrivenByAnim = false
         ctrl.predictiveProgress = if (SwipeBackState.interactive) SwipeBackState.activeProgress else 0f
         ctrl.under = prevPage
         ctrl.over = currentPage
         ctrl.isPop = true
-        reveal.snapTo(ctrl.predictiveProgress)
+        ctrl.revealFraction.floatValue = ctrl.predictiveProgress
         try {
             backEvents.collect { ev ->
                 if (ctrl.transitionGen == capturedGen) {
@@ -314,10 +322,10 @@ internal fun <T : Any> SettingsStackHost(
                 if (ctrl.transitionGen != capturedGen) return@withContext
                 val cur = if (SwipeBackState.interactive) SwipeBackState.activeProgress else ctrl.predictiveProgress
                 if (!reduce && cur < 0.995f) {
-                    reveal.snapTo(cur.coerceIn(0f, 1f))
+                    ctrl.revealFraction.floatValue = cur.coerceIn(0f, 1f)
                     ctrl.predictiveDrivenByAnim = true
                     val ms = (165f * (1f - cur)).toInt().coerceIn(40, 165)
-                    reveal.animateTo(1f, tween(ms, easing = FastOutSlowInEasing))
+                    animateEasedReveal(ctrl.revealFraction, 1f, ms, FastOutSlowInEasing)
                 }
                 if (ctrl.transitionGen != capturedGen) return@withContext
                 ctrl.predCommitTarget = prevPage
@@ -325,11 +333,10 @@ internal fun <T : Any> SettingsStackHost(
                 ctrl.over = prevPage
                 ctrl.isPop = false
                 ctrl.transitionActive = false
-                ctrl.syncInitialReveal = null
                 ctrl.predictiveProgress = 0f
                 ctrl.predictiveDrivenByAnim = false
                 ctrl.inPredictiveBack = false
-                reveal.snapTo(0f)
+                ctrl.revealFraction.floatValue = 0f
                 if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
             }
         } catch (c: CancellationException) {
@@ -341,21 +348,20 @@ internal fun <T : Any> SettingsStackHost(
                     ctrl.predictiveProgress
                 }
                 if (!reduce && cur > 0.005f) {
-                    reveal.snapTo(cur.coerceIn(0f, 1f))
+                    ctrl.revealFraction.floatValue = cur.coerceIn(0f, 1f)
                     ctrl.predictiveDrivenByAnim = true
                     val ms = (155f * cur).toInt().coerceIn(40, 155)
-                    reveal.animateTo(0f, tween(ms, easing = FastOutSlowInEasing))
+                    animateEasedReveal(ctrl.revealFraction, 0f, ms, FastOutSlowInEasing)
                 }
                 if (ctrl.transitionGen != capturedGen) return@withContext
                 ctrl.under = null
                 ctrl.over = currentPage
                 ctrl.isPop = false
                 ctrl.transitionActive = false
-                ctrl.syncInitialReveal = null
                 ctrl.predictiveProgress = 0f
                 ctrl.predictiveDrivenByAnim = false
                 ctrl.inPredictiveBack = false
-                reveal.snapTo(0f)
+                ctrl.revealFraction.floatValue = 0f
             }
             throw c
         }
@@ -386,19 +392,14 @@ internal fun <T : Any> SettingsStackHost(
     val predProgState = rememberUpdatedState(ctrl.predictiveProgress)
     val activePagesState = rememberUpdatedState(activePages)
 
-    val liveReveal = remember(ctrl, reveal) {
+    val liveReveal = remember(ctrl) {
         {
             if (!hasTwoState.value) {
                 0f
+            } else if (inPredState.value && !animDrivenState.value) {
+                if (SwipeBackState.interactive) SwipeBackState.activeProgress else predProgState.value
             } else {
-                val sync = ctrl.syncInitialReveal
-                when {
-                    sync != null -> sync
-                    inPredState.value && !animDrivenState.value ->
-                        if (SwipeBackState.interactive) SwipeBackState.activeProgress else predProgState.value
-                    ctrl.useSpringDriver -> ctrl.springFraction.floatValue.coerceIn(0f, 1f)
-                    else -> reveal.value.coerceIn(0f, 1f)
-                }
+                ctrl.revealFraction.floatValue.coerceIn(0f, 1f)
             }
         }
     }

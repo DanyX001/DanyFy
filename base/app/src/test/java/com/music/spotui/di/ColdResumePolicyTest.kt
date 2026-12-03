@@ -2,6 +2,7 @@ package com.music.spotui.di
 
 import com.danyfy.engine.Cluster
 import com.danyfy.engine.ClusterDevice
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -83,5 +84,20 @@ class ColdResumePolicyTest {
                 restoredTarget = RestoredTrackTarget("spotify:ad:3", null),
             ),
         )
+    }
+
+    @Test
+    fun failedTransferSkipsLoadWaitImmediatelyWithoutStalling() = runBlocking {
+        var waited = false
+        var failedMsg: String? = null
+        val claimed = ColdResumePolicy.claimClusterBeforeCommand(
+            shouldClaim = true,
+            transfer = { error("HTTP 500") },
+            awaitActiveNow = { waited = true },
+            onFailure = { failedMsg = it.message },
+        )
+        assertFalse(claimed)
+        assertFalse("must not wait 6s on LOAD_WAIT_MS when transfer failed", waited)
+        assertEquals("HTTP 500", failedMsg)
     }
 }

@@ -1,9 +1,9 @@
 {
-  "version": "1.0.259",
-  "versionCode": 259,
+  "version": "1.0.260",
+  "versionCode": 260,
   "pageUrl": "http://5.252.101.69:8096/",
-  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.259-ARMv8.apk",
-  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.259-ARMv7.apk",
-  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.259-Universal.apk",
-  "notes": "- Instant Taps & Smooth Slides: Removed tap lag on cards and settings rows, and added smooth slide animations powered by our native Rust spring timer\n- Smaller Made For You Cards: Shrunk the Made For You hero mixes on Home so swiping to Library is quick and effortless\n- Better Background Updates: Redesigned the update popup with live progress, Pause/Resume and Minimize controls, and automatic notification cleanup when downloads finish"
+  "apkUrlArm64": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.260-ARMv8.apk",
+  "apkUrlArm32": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.260-ARMv7.apk",
+  "apkUrlUniversal": "http://5.252.101.69:8096/downloads/DanyFy-Beta-1.0.260-Universal.apk",
+  "notes": "- Fixed Crossfade Pausing Next Song: Songs no longer pause when crossfading to the next track at song end\n- Faster Song Starts & Skips: Sped up song loading, skipping, and first-tap playback on mobile data by running loading steps together and removing unnecessary wait delays\n- Smooth Settings Transitions: Fixed Settings sub-pages like Playback popping open late without a slide animation"
 }

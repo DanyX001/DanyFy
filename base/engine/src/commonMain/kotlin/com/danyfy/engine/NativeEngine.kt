@@ -8,7 +8,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -325,6 +327,9 @@ class NativeEngine(
         val repTrack = repeatMode == RepeatMode.TRACK || repeatMode == RepeatMode.TRACK_ONCE
         return repCtx to repTrack
     }
+
+    /** Returns the preloaded media file id currently staged for the next track, if any. */
+    fun preloadedFileId(): String? = current?.preloadedMedia?.third?.fileId
 
     /** Pre-fetches the Widevine service certificate and licence endpoint URL off the critical path of the first track load. */
     suspend fun warmLicences() {
@@ -978,7 +983,7 @@ class NativeEngine(
 
         if (mySeq != null) {
             ackCmd?.let { cmdToAck -> scope.launch { ackCommand(cmdToAck, tolerateFailure = true) } }
-        } else {
+        } else if (stateClear || sameTrackCur != null) {
             ackCommand(ackCmd, tolerateFailure = false)
         }
         if (stateClear) {
@@ -1008,16 +1013,14 @@ class NativeEngine(
         val state = nextState ?: return
         val track = nextTrack ?: return
         try {
-            // The song going out is finalized in the machine it played in, before the new one is taken.
-            // A track skipped before it ever started playing has nothing to finalize (Spotify rejects pos=0 with 400).
-            outgoing?.takeIf { it.started || it.msPlayed > 0L }?.let {
-                reportLock.withLock {
-                    finalizeSafe(it, "remote", state.id, keepMachine = true, machineId = prevMachine?.id ?: machine?.id)
-                }
-            }
-            if (mySeq != null && mySeq != latestReplaceSeq) return
-
             if (isAdTrack(track, state)) {
+                if (mySeq == null) ackCommand(ackCmd, tolerateFailure = false)
+                outgoing?.takeIf { it.started || it.msPlayed > 0L }?.let {
+                    reportLock.withLock {
+                        finalizeSafe(it, "remote", state.id, keepMachine = true, machineId = prevMachine?.id ?: machine?.id)
+                    }
+                }
+                if (mySeq != null && mySeq != latestReplaceSeq) return
                 stateLock.withLock {
                     if ((mySeq != null && mySeq != latestReplaceSeq) || trackGeneration != gen) return@withLock
                     val hint = findNonAdHintPairForStateLocked(state)
@@ -1044,9 +1047,40 @@ class NativeEngine(
             if (!proceedNonAd) return
 
             emit(EngineEvent.TrackLoading(track.metadata.uri, state.id))
-            val file = Resolver.chooseFile(track, formatFilter, lowestQuality) ?: throw EngineException.Protocol("no playable file for ${track.metadata.uri}")
+            val preloadedMatch = outgoing?.preloadedMedia?.takeIf {
+                it.first == state.id && it.third.expiresAtMs > env.nowMs() + 10_000L
+            }
+            val file = preloadedMatch?.second
+                ?: Resolver.chooseFile(track, formatFilter, lowestQuality)
+                ?: throw EngineException.Protocol("no playable file for ${track.metadata.uri}")
             val t0 = env.nowMs()
-            val media = resolver.resolve(track, formatFilter, lowestQuality)
+            val media = coroutineScope {
+                val ackDeferred = if (mySeq == null && ackCmd != null) {
+                    async { ackCommand(ackCmd, tolerateFailure = false) }
+                } else null
+                val mediaDeferred = async {
+                    if (preloadedMatch != null) {
+                        preloadedMatch.third
+                    } else {
+                        val resolved = resolver.resolve(track, formatFilter, lowestQuality)
+                        val stillValid = (mySeq == null || mySeq == latestReplaceSeq) &&
+                            stateLock.withLock { trackGeneration == gen }
+                        if (stillValid) {
+                            player.warmMedia(resolved, licences.channel())
+                        }
+                        resolved
+                    }
+                }
+                // Run outgoing telemetry finalize concurrently with new track media resolution & DRM/CDN warm-up
+                // while keeping `track_data_finalized` strictly ordered before `before_track_load`.
+                outgoing?.takeIf { it.started || it.msPlayed > 0L }?.let {
+                    reportLock.withLock {
+                        finalizeSafe(it, "remote", state.id, keepMachine = true, machineId = prevMachine?.id ?: machine?.id)
+                    }
+                }
+                ackDeferred?.await()
+                mediaDeferred.await()
+            }
             if (mySeq != null && mySeq != latestReplaceSeq) return
 
             val latestPause = pendingPaused?.takeIf { it.first == state.id }?.second ?: paused

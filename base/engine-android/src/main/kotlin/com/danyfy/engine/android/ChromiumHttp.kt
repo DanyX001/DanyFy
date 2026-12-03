@@ -128,7 +128,14 @@ class ChromiumHttp(context: Context, private val timeoutMs: Long = 30_000) : Htt
                     c.onError(IOException(e.message ?: "failed", e))
                 override fun onCanceled(q: android.net.http.UrlRequest, i: android.net.http.UrlResponseInfo?) = c.onError(IOException("canceled"))
             }
-            val builder = engine.newUrlRequestBuilder(r.url, executor, callback).setHttpMethod(r.method)
+            val priority = if (isHighPriority(r)) {
+                android.net.http.UrlRequest.REQUEST_PRIORITY_HIGHEST
+            } else {
+                android.net.http.UrlRequest.REQUEST_PRIORITY_MEDIUM
+            }
+            val builder = engine.newUrlRequestBuilder(r.url, executor, callback)
+                .setHttpMethod(r.method)
+                .setPriority(priority)
             headers.forEach { (k, v) -> builder.addHeader(k, v) }
             r.body?.let { builder.setUploadDataProvider(BytesUpload(it), executor) }
             val request = builder.build()
@@ -161,12 +168,31 @@ class ChromiumHttp(context: Context, private val timeoutMs: Long = 30_000) : Htt
                     c.onError(IOException(e.message ?: "failed", e))
                 override fun onCanceled(q: org.chromium.net.UrlRequest, i: org.chromium.net.UrlResponseInfo?) = c.onError(IOException("canceled"))
             }
-            val builder = engine.newUrlRequestBuilder(r.url, callback, executor).setHttpMethod(r.method)
+            val priority = if (isHighPriority(r)) {
+                org.chromium.net.UrlRequest.Builder.REQUEST_PRIORITY_HIGHEST
+            } else {
+                org.chromium.net.UrlRequest.Builder.REQUEST_PRIORITY_MEDIUM
+            }
+            val builder = engine.newUrlRequestBuilder(r.url, callback, executor)
+                .setHttpMethod(r.method)
+                .setPriority(priority)
             headers.forEach { (k, v) -> builder.addHeader(k, v) }
             r.body?.let { builder.setUploadDataProvider(org.chromium.net.UploadDataProviders.create(it), executor) }
             val request = builder.build()
             request.start()
             return { request.cancel() }
+        }
+    }
+
+    private companion object {
+        /**
+         * Prioritizes player commands, state reports, media resolution, licences, and initial
+         * `bytes=0-` headers over background segment streaming so track switches never queue
+         * behind bulk chunks.
+         */
+        fun isHighPriority(r: HttpRequest): Boolean {
+            val range = r.headers.entries.firstOrNull { it.key.equals("range", ignoreCase = true) }?.value
+            return range == null || range.startsWith("bytes=0-")
         }
     }
 }

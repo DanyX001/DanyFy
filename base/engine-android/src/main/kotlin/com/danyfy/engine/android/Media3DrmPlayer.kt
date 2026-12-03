@@ -4,6 +4,8 @@
 package com.danyfy.engine.android
 
 import android.content.Context
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Handler
 import android.os.HandlerThread
@@ -168,6 +170,17 @@ class Media3DrmPlayer(
     private var singleFadeFrom = 1f
     private var singleFadeTo = 1f
     private var singleFadeGain = 1f
+    private var pausedByTransientFocusLoss = false
+    @Volatile private var hasAudioFocus = false
+    private var focusDuckScale = 1f
+    private val audioManager by lazy { app.getSystemService(AudioManager::class.java) }
+    private val platformFocusAttributes = android.media.AudioAttributes.Builder()
+        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+        .build()
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change -> handleAudioFocusChange(change) }
+    private var focusRequest: AudioFocusRequest? = null
+
     /** The audio renderer, decoding or silent (see [MirrorAudioRenderer]); set when the player is built. */
     private var audioRenderer: MirrorAudioRenderer? = null
 
@@ -233,7 +246,9 @@ class Media3DrmPlayer(
             .setLooper(handler.looper)
             .apply { playbackThread?.let { setPlaybackLooper(it.looper) } }
             .setPriority(C.PRIORITY_PLAYBACK)
-            .setAudioAttributes(MUSIC, !muted)
+            // Media3DrmPlayer owns one player-lifetime AudioFocusRequest so crossfade overlap
+            // never releases and re-requests focus across two competing ExoPlayer instances.
+            .setAudioAttributes(MUSIC, false)
             .setHandleAudioBecomingNoisy(!muted)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             // Keep 30-60 s compressed buffer ahead so UI interaction or screen-off Wi-Fi jitter never underruns.
@@ -285,6 +300,86 @@ class Media3DrmPlayer(
             val built = ArrayList<Renderer>()
             super.buildAudioRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, audioSink, eventHandler, eventListener, built)
             built.mapTo(out) { r -> if (r is MediaCodecAudioRenderer) MirrorAudioRenderer(r).also { audioRenderer = it } else r }
+        }
+    }
+
+    private fun ensureAudioFocusLocked(): Boolean {
+        if (muted) return true
+        if (hasAudioFocus) {
+            pausedByTransientFocusLoss = false
+            focusDuckScale = 1f
+            return true
+        }
+        val am = audioManager ?: return true
+        val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(platformFocusAttributes)
+            .setAcceptsDelayedFocusGain(false)
+            .setWillPauseWhenDucked(false)
+            .setOnAudioFocusChangeListener(focusListener, handler)
+            .build()
+            .also { focusRequest = it }
+        val res = runCatching { am.requestAudioFocus(req) }.getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        return if (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            hasAudioFocus = true
+            pausedByTransientFocusLoss = false
+            focusDuckScale = 1f
+            true
+        } else {
+            hasAudioFocus = false
+            false
+        }
+    }
+
+    private fun abandonAudioFocusLocked() {
+        focusDuckScale = 1f
+        pausedByTransientFocusLoss = false
+        if (!hasAudioFocus) return
+        hasAudioFocus = false
+        focusRequest?.let { req -> runCatching { audioManager?.abandonAudioFocusRequest(req) } }
+    }
+
+    private fun handleAudioFocusChange(change: Int) {
+        if (released) return
+        when (change) {
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                hasAudioFocus = true
+                focusDuckScale = 1f
+                applyCrossfadeGainLocked()
+                if (pausedByTransientFocusLoss && wantsPlay && !muted && current != null) {
+                    pausedByTransientFocusLoss = false
+                    exo.play()
+                    if (crossfadeActive) outgoingExo?.play()
+                    evaluate()
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                hasAudioFocus = false
+                pausedByTransientFocusLoss = false
+                focusDuckScale = 1f
+                if (current != null && wantsPlay && !muted) {
+                    wantsPlay = false
+                    exo.pause()
+                    outgoingExo?.pause()
+                    status = Status.PAUSED
+                    emit(PlayerEvent.Paused(position()))
+                    onPlayerPause?.invoke("audio focus lost")
+                    evaluate()
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                hasAudioFocus = false
+                focusDuckScale = 1f
+                if (current != null && wantsPlay && !muted) {
+                    pausedByTransientFocusLoss = true
+                    exo.pause()
+                    outgoingExo?.pause()
+                    evaluate()
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                focusDuckScale = 0.2f
+                applyCrossfadeGainLocked()
+            }
         }
     }
 
@@ -445,7 +540,6 @@ class Media3DrmPlayer(
                 cancelCrossfadeLocked(restoreVolume = false)
                 val prevExo = exo
                 prevExo.removeListener(exoListener)
-                prevExo.setAudioAttributes(MUSIC, false)
                 prevExo.setHandleAudioBecomingNoisy(false)
                 prevExo.addListener(outgoingListener)
                 outgoingExo = prevExo
@@ -513,11 +607,19 @@ class Media3DrmPlayer(
                 handler.removeCallbacks(crossfadeTick)
                 handler.postDelayed(crossfadeTick, CROSSFADE_TICK_MS)
             } else {
-                exo.volume = if (muted) 0f else volume
+                exo.volume = if (muted) 0f else volume * focusDuckScale
             }
 
-            wantsPlay = playWhenReady
-            exo.playWhenReady = playWhenReady
+            val startPlaying = if (playWhenReady && !muted) {
+                ensureAudioFocusLocked()
+            } else {
+                playWhenReady
+            }
+            wantsPlay = startPlaying
+            exo.playWhenReady = startPlaying
+            if (playWhenReady && !startPlaying) {
+                onPlayerPause?.invoke("audio focus lost")
+            }
             exo.setMediaSource(sources.createMediaSource(MediaItem.Builder().setUri(item.uri).setMediaId(media.fileId).build()), positionMs)
             loadedSent = false; endedSent = false; status = null; seekPending = false
             initialBufferingMs = 0; stallStartMs = 0; stalls = 0; stalledMs = 0; maxStalledMs = 0; seekStartMs = 0; seekRebufferingMs = 0
@@ -611,8 +713,30 @@ class Media3DrmPlayer(
 
     private fun releaseOnPlayback(s: DrmSession) { Handler(exo.playbackLooper).post { s.release(null) } }
 
+    override fun prepareSwitch(keepPreloadedFileId: String?, fadeOutMs: Long) {
+        if (released) return
+        if (keepPreloadedFileId == null || preloadFileId != keepPreloadedFileId) {
+            preloadGen.incrementAndGet()
+        }
+        abortPendingIo(keepFileId = keepPreloadedFileId)
+        current?.cancelLookaheads()
+        items.entries.removeAll { (key, item) ->
+            val fid = item.media.fileId
+            if ((keepPreloadedFileId != null && fid == keepPreloadedFileId) || key == currentUri) {
+                false
+            } else {
+                item.cancel()
+                true
+            }
+        }
+        if (fadeOutMs >= 50L) {
+            fadeOutCurrent(fadeOutMs)
+        }
+    }
+
     override fun pause() = onPlayer {
         wantsPlay = false
+        abandonAudioFocusLocked()
         outgoingExo?.pause()
         // Already paused (or idle/ended/focus-suppressed where evaluate() returns early): confirm it.
         if (!exo.playWhenReady || exo.playbackState == Player.STATE_IDLE || exo.playbackState == Player.STATE_ENDED ||
@@ -626,6 +750,14 @@ class Media3DrmPlayer(
     }
 
     override fun resume() = onPlayer {
+        if (!muted && !ensureAudioFocusLocked()) {
+            wantsPlay = false
+            exo.pause()
+            status = Status.PAUSED
+            emit(PlayerEvent.Paused(position()))
+            onPlayerPause?.invoke("audio focus lost")
+            return@onPlayer
+        }
         wantsPlay = true
         if (current != null && exo.playbackState == Player.STATE_IDLE) {
             exo.prepare()
@@ -677,6 +809,7 @@ class Media3DrmPlayer(
             status = null
             seekPending = false
             wantsPlay = false
+            abandonAudioFocusLocked()
             handler.removeCallbacks(ticker)
             exo.stop()
             exo.clearMediaItems()
@@ -722,10 +855,14 @@ class Media3DrmPlayer(
     override fun setMuted(muted: Boolean) = onPlayer {
         if (this.muted == muted) return@onPlayer
         this.muted = muted
-        if (muted) cancelCrossfadeLocked(restoreVolume = false)
-        exo.setAudioAttributes(MUSIC, !muted)
+        if (muted) {
+            cancelCrossfadeLocked(restoreVolume = false)
+            abandonAudioFocusLocked()
+        } else if (wantsPlay) {
+            ensureAudioFocusLocked()
+        }
         exo.setHandleAudioBecomingNoisy(!muted)
-        exo.volume = if (muted) 0f else volume
+        applyCrossfadeGainLocked()
         audioRenderer?.let { exo.createMessage(it).setType(MirrorAudioRenderer.MSG_SET_SILENT).setPayload(muted).send() }
         log("player: ${if (muted) "silent (mirror, not decoded)" else "decoded and heard"}")
     }
@@ -756,6 +893,7 @@ class Media3DrmPlayer(
         enqueue {
             withContext(appDispatcher) {
                 cancelCrossfadeLocked(restoreVolume = false)
+                abandonAudioFocusLocked()
                 handedOverSession?.let(::releaseOnPlayback)
                 handedOverSession = null
                 preloads.values.forEach(::releaseOnPlayback)
@@ -979,7 +1117,7 @@ class Media3DrmPlayer(
                         singleFadeActive = false
                         if (singleFadeTo >= 0.99f) {
                             singleFadeGain = 1f
-                            exo.volume = if (muted) 0f else volume
+                            applyCrossfadeGainLocked()
                         }
                     } else {
                         handler.postDelayed(this, CROSSFADE_TICK_MS)
@@ -992,7 +1130,7 @@ class Media3DrmPlayer(
     }
 
     private fun applyCrossfadeGainLocked() {
-        val g = if (muted) 0f else volume
+        val g = if (muted) 0f else volume * focusDuckScale
         if (crossfadeActive) {
             val angle = crossfadeProgress.coerceIn(0f, 1f) * (Math.PI / 2.0)
             exo.volume = g * kotlin.math.sin(angle).toFloat()
@@ -1019,7 +1157,7 @@ class Media3DrmPlayer(
             handler.removeCallbacks(crossfadeTick)
             handler.postDelayed(crossfadeTick, CROSSFADE_TICK_MS)
         } else {
-            exo.volume = if (muted) 0f else volume
+            applyCrossfadeGainLocked()
         }
     }
 
@@ -1049,7 +1187,7 @@ class Media3DrmPlayer(
             }
         }
         outgoingItem = null
-        if (restoreVolume) exo.volume = if (muted) 0f else volume
+        if (restoreVolume) applyCrossfadeGainLocked()
     }
 
     // ------------------------------------------------------------------ licences

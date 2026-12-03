@@ -132,6 +132,9 @@ interface DrmPlayer {
     /** Cancels any ongoing crossfade overlap or ramp and restores full user volume. */
     fun cancelCrossfade() {}
 
+    /** Prepares for an imminent track switch by fading outgoing audio and aborting stale background downloads. */
+    fun prepareSwitch(keepPreloadedFileId: String? = null, fadeOutMs: Long = 0L) {}
+
     /** Prepares [media] ahead of time (licence and first segment) for a fast switch; it must stay silent. */
     fun preload(media: PlayableMedia, licence: LicenceChannel)
 

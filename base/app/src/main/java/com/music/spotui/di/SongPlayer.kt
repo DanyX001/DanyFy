@@ -1812,7 +1812,7 @@ object SongPlayer {
             if (job.isActive) {
                 runCatching { DanyFyRuntime.spotify.player.cancelPendingFade() }
                 val held = SystemClock.elapsedRealtime() - runningSince
-                val stuckMs = if (nativeControlsAccount()) 600L else TRANSPORT_STUCK_MS
+                val stuckMs = if (nativeControlsAccount()) 120L else TRANSPORT_STUCK_MS
                 if (held >= stuckMs) {
                     Log.w(TAG, "transport stuck for $held ms: given up for the newer one")
                     job.cancel()
@@ -2223,7 +2223,7 @@ object SongPlayer {
         transport(
             pullBack = !keepRemote,
             waitReady = !nativeControlsAccount() && !keepRemote,
-            checkAfter = !keepRemote && (!nativeControlsAccount() || NativeAudio.holdsPlayback),
+            checkAfter = !keepRemote,
         ) { isLatest ->
             if (keepRemote) sendPlay() else playChecked(itemUri, isLatest, sendPlay)
         }
@@ -2869,7 +2869,10 @@ object SongPlayer {
             lastSkippedAtMs = now
         }
         val hadPendingBeforeTap = pendingItemUri != null && pendingItemUri != _nowPlaying.value.uri
-        val directSkip = now - burstAt > SKIP_BURST_MS && sinceSent >= MIN_SKIP_GAP_MS
+        val nativeActive = nativeControlsAccount()
+        val burstWindowMs = if (nativeActive) 160L else SKIP_BURST_MS
+        val minGapMs = if (nativeActive) 350L else MIN_SKIP_GAP_MS
+        val directSkip = now - burstAt > burstWindowMs && sinceSent >= minGapMs
         if (directSkip) {
             burstAt = now
             burstUpcoming = alignedBurstUpcoming()
@@ -2927,7 +2930,7 @@ object SongPlayer {
         if (nativeControlsAccount()) NativeAudio.fadeOutForSkip(abortInFlightLoad = true)
         showSkipTarget()
         main.removeCallbacks(sendSkips)
-        val delayMs = if (nativeControlsAccount()) SKIP_BURST_MS else maxOf(SKIP_BURST_MS, MIN_SKIP_GAP_MS - sinceSent)
+        val delayMs = if (nativeActive) burstWindowMs else maxOf(SKIP_BURST_MS, MIN_SKIP_GAP_MS - sinceSent)
         main.postDelayed(sendSkips, delayMs)
     }
 
